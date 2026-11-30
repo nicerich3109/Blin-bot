@@ -2,8 +2,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![discord.py](https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&logoColor=white)
-![Servers](https://img.shields.io/badge/Servers-Crime%20%7C%20State-orange)
-![Storage](https://img.shields.io/badge/Storage-JSON-lightgrey)
+/Storage-JSON-lightgrey)
 ![License](https://img.shields.io/badge/License-Educational%20Use-brightgreen)
 
 ## 📄 Лицензия
