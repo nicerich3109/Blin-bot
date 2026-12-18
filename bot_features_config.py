@@ -55,7 +55,7 @@ CONTRACT_BUTTONS = {
         {"key": "seafood", "label": "Дары моря", "style": "primary",
          "options": _options("Дары моря", ("1,2234", "1,2512", "0,8893", "0,7619"), True)},
         {"key": "metallurgy", "label": "Металлургия", "style": "primary",
-         "options": _options("Металлургия", ("15,000", "20,000", "22,000", "25,000"), False)},
+         "options": _options("Металлургия", ("5,000", "5,000", "5,000", "5,000"), False)},
         {"key": "goods", "label": "Товары", "style": "primary",
          "options": _options("Товары", ("15,000", "17,500", "20,000", "25,000"), False)},
         {"key": "atelier", "label": "Ателье", "style": "primary",
@@ -75,3 +75,31 @@ CONTRACT_BUTTONS = {
 
 
 REACTION_ROLE_MESSAGES = {}
+
+
+# Сохраняем пользовательские настройки отдельно от кода: /app/data
+# переживает обновление репозитория на Bothost при сохранённом томе.
+import json as _json
+import os as _os
+_FEATURES_FILE = _os.getenv("BLIN_FEATURES_FILE", "/app/data/bot_features_overrides.json")
+try:
+    _os.makedirs(_os.path.dirname(_FEATURES_FILE), exist_ok=True)
+    if _os.path.exists(_FEATURES_FILE):
+        with open(_FEATURES_FILE, "r", encoding="utf-8") as _f:
+            _saved_features = _json.load(_f)
+        for _key in ("CONTRACT_BUTTONS", "CONTRACT_PANEL_CHANNELS", "CONTRACT_PAYOUT_CHANNELS",
+                     "CONTRACT_PANEL_TITLES", "CONTRACT_PANEL_TEXTS", "CONTRACT_PANEL_IMAGES"):
+            if _key in _saved_features:
+                globals()[_key] = _saved_features[_key]
+    else:
+        with open(_FEATURES_FILE, "w", encoding="utf-8") as _f:
+            _json.dump({
+                "CONTRACT_BUTTONS": CONTRACT_BUTTONS,
+                "CONTRACT_PANEL_CHANNELS": CONTRACT_PANEL_CHANNELS,
+                "CONTRACT_PAYOUT_CHANNELS": CONTRACT_PAYOUT_CHANNELS,
+                "CONTRACT_PANEL_TITLES": CONTRACT_PANEL_TITLES,
+                "CONTRACT_PANEL_TEXTS": CONTRACT_PANEL_TEXTS,
+                "CONTRACT_PANEL_IMAGES": CONTRACT_PANEL_IMAGES,
+            }, _f, ensure_ascii=False, indent=2)
+except Exception as _exc:
+    print(f"[FEATURE CONFIG] Не удалось загрузить постоянные настройки: {_exc}")
