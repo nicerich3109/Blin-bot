@@ -65,7 +65,7 @@ CONTRACT_BUTTONS = {
         {"key": "seafood", "label": "Дары моря", "style": "primary",
          "options": _options("Дары моря", ("1,2234", "1,2512", "0,8893", "0,7619"), True)},
         {"key": "metallurgy", "label": "Металлургия", "style": "primary",
-         "options": _options("Металлургия", ("15,000", "20,000", "22,000", "25,000"), False)},
+         "options": _options("Металлургия", ("5,000", "5,000", "5,000", "5,000"), False)},
         {"key": "goods", "label": "Товары", "style": "primary",
          "options": _options("Товары", ("15,000", "17,500", "20,000", "25,000"), False)},
         {"key": "atelier", "label": "Ателье", "style": "primary",
