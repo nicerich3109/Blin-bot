@@ -194,8 +194,11 @@ async def handle_audit_entry(entry):
     if entry.action == discord.AuditLogAction.member_role_update:
         pass
     elif entry.action == discord.AuditLogAction.member_update:
-        changed_keys = {getattr(change, "key", None) for change in entry.changes}
-        if "nick" not in changed_keys:
+        # Для member_update Discord отдаёт diff до/после; событие может
+        # относиться к mute/deaf, поэтому реагируем только на изменение nick.
+        before_nick = getattr(entry.changes.before, "nick", discord.utils.MISSING)
+        after_nick = getattr(entry.changes.after, "nick", discord.utils.MISSING)
+        if before_nick is discord.utils.MISSING and after_nick is discord.utils.MISSING:
             return
     else:
         return
