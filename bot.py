@@ -31,6 +31,7 @@ from role_nickname_sync import handle_audit_entry
 intents = discord.Intents.default()
 intents.members = True
 intents.guilds = True
+intents.moderation = True
 intents.message_content = True
 intents.reactions = True
 
