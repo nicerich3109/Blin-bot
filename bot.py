@@ -176,6 +176,14 @@ async def on_raw_reaction_remove(payload):
         logger.exception("Ошибка обработки удаления реакции")
 
 
+@bot.event
+async def on_audit_log_entry_create(entry):
+    try:
+        await handle_audit_entry(entry)
+    except Exception:
+        logger.exception("Ошибка синхронизации ника/ролей по журналу аудита")
+
+
 def main():
     if not config.TOKEN or config.TOKEN == "ВСТАВЬТЕ_ТОКЕН_СЮДА":
         raise SystemExit(
@@ -188,10 +196,3 @@ def main():
 if __name__ == "__main__":
     main()
 
-
-@bot.event
-async def on_audit_log_entry_create(entry):
-    try:
-        await handle_audit_entry(entry)
-    except Exception:
-        logger.exception("Ошибка синхронизации ника/ролей по журналу аудита")
