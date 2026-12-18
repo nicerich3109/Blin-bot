@@ -1,5 +1,6 @@
 
 import os
+import json
 
 # ============================ ТОКЕН / ГИЛЬДИЯ ============================
 
@@ -103,3 +104,51 @@ REACTION_ROLE_MESSAGES = {
     #     "role_id_by_emoji": {"✅": 123},
     # }
 }
+
+
+# ====================== ПОСТОЯННЫЕ НАСТРОЙКИ HOSTING ======================
+# Файл находится в постоянной папке /app/data и не перезаписывается
+# при обновлении кода из GitHub. Его можно редактировать на хостинге.
+CONFIG_OVERRIDES_FILE = os.getenv("BLIN_CONFIG_FILE", "/app/data/config_overrides.json")
+
+def _load_persistent_overrides():
+    excluded = {"TOKEN", "CONFIG_OVERRIDES_FILE"}
+    defaults = {
+        key: value for key, value in globals().copy().items()
+        if key.isupper() and key not in excluded
+        and isinstance(value, (str, int, float, bool, list, dict, type(None)))
+    }
+    try:
+        os.makedirs(os.path.dirname(CONFIG_OVERRIDES_FILE), exist_ok=True)
+        if os.path.exists(CONFIG_OVERRIDES_FILE):
+            with open(CONFIG_OVERRIDES_FILE, "r", encoding="utf-8") as file:
+                saved = json.load(file)
+            changed = False
+            for key, value in defaults.items():
+                if key not in saved:
+                    saved[key] = value
+                    changed = True
+            for key, value in saved.items():
+                if key in defaults:
+                    globals()[key] = value
+            if changed:
+                with open(CONFIG_OVERRIDES_FILE, "w", encoding="utf-8") as file:
+                    json.dump(saved, file, ensure_ascii=False, indent=2)
+        else:
+            with open(CONFIG_OVERRIDES_FILE, "w", encoding="utf-8") as file:
+                json.dump(defaults, file, ensure_ascii=False, indent=2)
+    except Exception as exc:
+        print(f"[CONFIG] Не удалось загрузить постоянные настройки {CONFIG_OVERRIDES_FILE}: {exc}")
+
+_load_persistent_overrides()
+
+# Синхронизация ников по событиям журнала аудита Discord.
+NICKNAME_AUDIT_CHANNEL_ID = 1410955560400060467
+ROLE_NICKNAME_EXEMPT_ROLE_IDS = [
+    1372267300408791094,  # Owner
+    1372267300408791093,  # Server adm
+    1411027315508641923,  # Owner mommy
+]
+ROLE_NICKNAME_CONFLICT_MAIN_ST_ID = 1525147528700494055
+ROLE_NICKNAME_CRIME_MARKER_ID = 1543544272559808573  # Крайм
+ROLE_NICKNAME_STATE_MARKER_ID = 1543543788939509791  # Госник
