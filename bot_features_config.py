@@ -69,13 +69,13 @@ CONTRACT_BUTTONS = {
 CONTRACT_LEVELS = {
     "ST": {
         "seafood": {"дары_моря_i": True, "дары_моря_ii": True, "дары_моря_iii": False, "дары_моря_iv": False},
-        "metallurgy": {"metallurgy_i": True, "metallurgy_ii": True, "metallurgy_iii": False, "metallurgy_iv": False},
+        "metallurgy": {"металлургия_i": True, "металлургия_ii": True, "металлургия_iii": False, "металлургия_iv": False},
         "goods": {"товары_i": True, "товары_ii": False, "товары_iii": False, "товары_iv": False},
         "atelier": {"ателье_i": True, "ателье_ii": True, "ателье_iii": False, "ателье_iv": False, "ателье_v": False},
     },
     "CM": {
         "seafood": {"дары_моря_i": False, "дары_моря_ii": False, "дары_моря_iii": False, "дары_моря_iv": False},
-        "metallurgy": {"metallurgy_i": False, "metallurgy_ii": False, "metallurgy_iii": False, "metallurgy_iv": False},
+        "metallurgy": {"металлургия_i": False, "металлургия_ii": False, "металлургия_iii": False, "металлургия_iv": False},
         "goods": {"товары_i": False, "товары_ii": False, "товары_iii": False, "товары_iv": False},
         "atelier": {"ателье_i": False, "ателье_ii": False, "ателье_iii": False, "ателье_iv": False, "ателье_v": False},
     },
