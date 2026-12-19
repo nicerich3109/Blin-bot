@@ -1,30 +1,30 @@
 # -*- coding: utf-8 -*-
-"""Настройки дополнительных функций Blin."""
+"""Единый конфиг функций и контрактов Blin-bot.
 
-CONTRACT_PAYOUT_CHANNELS = {
-    "ST": 1525206310474485901,
-    "CM": 1372517581415514173,
-}
+Пользовательские настройки хранятся в /app/data/bot_features_config.json,
+поэтому обновление кода из GitHub не перезаписывает их. Новые параметры
+автоматически добавляются со значениями по умолчанию.
+"""
+import copy as _copy
+import json as _json
+import os as _os
 
-CONTRACT_PANEL_CHANNELS = {
-    "ST": 1525152798843469884,
-    "CM": 1372267301159567579,
-}
+# Заявки и отпуск
+FAMILY_APPLICATIONS = {"CM": True, "ST": True}
+VACATIONS = {"CM": True, "ST": True}
 
+# Каналы и оформление контрактов
+CONTRACT_PAYOUT_CHANNELS = {"ST": 1525206310474485901, "CM": 1372517581415514173}
+CONTRACT_PANEL_CHANNELS = {"ST": 1525152798843469884, "CM": 1372267301159567579}
 CONTRACT_PANEL_TITLES = {
     "ST": "Заявки на выплату с контрактов — State",
     "CM": "Заявки на выплату с контрактов — Crime",
 }
-
 CONTRACT_PANEL_TEXTS = {
     "ST": "Выберите выполненный контракт и заполните заявку на выплату.",
     "CM": "Выберите выполненный контракт и заполните заявку на выплату.",
 }
-
-CONTRACT_PANEL_IMAGES = {
-    "ST": "",
-    "CM": "",
-}
+CONTRACT_PANEL_IMAGES = {"ST": "", "CM": ""}
 
 def _fields(with_quantity, quantity_placeholder="Укажите количество"):
     fields = [
@@ -52,54 +52,83 @@ def _options(prefix, prices, with_quantity, quantity_placeholder="Укажите
 
 CONTRACT_BUTTONS = {
     "ST": [
-        {"key": "seafood", "label": "Дары моря", "style": "primary",
-         "options": _options("Дары моря", ("1,2234", "1,2512", "0,8893", "0,7619"), True)},
-        {"key": "metallurgy", "label": "Металлургия", "style": "primary",
-         "options": _options("Металлургия", ("5,000", "5,000", "5,000", "5,000"), False)},
-        {"key": "goods", "label": "Товары", "style": "primary",
-         "options": _options("Товары", ("15,000", "17,500", "20,000", "25,000"), False)},
-        {"key": "atelier", "label": "Ателье", "style": "primary",
-         "options": _options("Ателье", ("700", "800", "850", "900", "950"), True, "Укажите сколько одежды вы сдали")},
+        {"key": "seafood", "label": "Дары моря", "style": "primary", "options": _options("Дары моря", ("1,2234", "1,2512", "0,8893", "0,7619"), True)},
+        {"key": "metallurgy", "label": "Металлургия", "style": "primary", "options": _options("Металлургия", ("5,000", "5,000", "5,000", "5,000"), False)},
+        {"key": "goods", "label": "Товары", "style": "primary", "options": _options("Товары", ("15,000", "17,500", "20,000", "25,000"), False)},
+        {"key": "atelier", "label": "Ателье", "style": "primary", "options": _options("Ателье", ("700", "800", "850", "900", "950"), True, "Укажите сколько одежды вы сдали")},
     ],
     "CM": [
-        {"key": "seafood", "label": "Дары моря", "style": "primary",
-         "options": _options("Дары моря", ("1,2234", "1,2512", "0,8893", "0,7619"), True)},
-        {"key": "metallurgy", "label": "Металлургия", "style": "primary",
-         "options": _options("Металлургия", ("5,000", "5,000", "5,000", "5,000"), False)},
-        {"key": "goods", "label": "Товары", "style": "primary",
-         "options": _options("Товары", ("15,000", "17,500", "20,000", "25,000"), False)},
-        {"key": "atelier", "label": "Ателье", "style": "primary",
-         "options": _options("Ателье", ("700", "800", "850", "900", "950"), True)},
+        {"key": "seafood", "label": "Дары моря", "style": "primary", "options": _options("Дары моря", ("1,2234", "1,2512", "0,8893", "0,7619"), True)},
+        {"key": "metallurgy", "label": "Металлургия", "style": "primary", "options": _options("Металлургия", ("5,000", "5,000", "5,000", "5,000"), False)},
+        {"key": "goods", "label": "Товары", "style": "primary", "options": _options("Товары", ("15,000", "17,500", "20,000", "25,000"), False)},
+        {"key": "atelier", "label": "Ателье", "style": "primary", "options": _options("Ателье", ("700", "800", "850", "900", "950"), True)},
     ],
 }
 
-
+# True — уровень доступен в меню, False — скрыт.
+CONTRACT_LEVELS = {
+    "ST": {
+        "seafood": {"дары_моря_i": True, "дары_моря_ii": True, "дары_моря_iii": False, "дары_моря_iv": False},
+        "metallurgy": {"metallurgy_i": True, "metallurgy_ii": True, "metallurgy_iii": False, "metallurgy_iv": False},
+        "goods": {"товары_i": True, "товары_ii": False, "товары_iii": False, "товары_iv": False},
+        "atelier": {"ателье_i": True, "ателье_ii": True, "ателье_iii": False, "ателье_iv": False, "ателье_v": False},
+    },
+    "CM": {
+        "seafood": {"дары_моря_i": False, "дары_моря_ii": False, "дары_моря_iii": False, "дары_моря_iv": False},
+        "metallurgy": {"metallurgy_i": False, "metallurgy_ii": False, "metallurgy_iii": False, "metallurgy_iv": False},
+        "goods": {"товары_i": False, "товары_ii": False, "товары_iii": False, "товары_iv": False},
+        "atelier": {"ателье_i": False, "ателье_ii": False, "ателье_iii": False, "ателье_iv": False, "ателье_v": False},
+    },
+}
 REACTION_ROLE_MESSAGES = {}
 
+SETTINGS_FILE = _os.getenv("BLIN_FEATURES_FILE", "/app/data/bot_features_config.json")
 
-# Сохраняем пользовательские настройки отдельно от кода: /app/data
-# переживает обновление репозитория на Bothost при сохранённом томе.
-import json as _json
-import os as _os
-_FEATURES_FILE = _os.getenv("BLIN_FEATURES_FILE", "/app/data/bot_features_overrides.json")
-try:
-    _os.makedirs(_os.path.dirname(_FEATURES_FILE), exist_ok=True)
-    if _os.path.exists(_FEATURES_FILE):
-        with open(_FEATURES_FILE, "r", encoding="utf-8") as _f:
-            _saved_features = _json.load(_f)
-        for _key in ("CONTRACT_BUTTONS", "CONTRACT_PANEL_CHANNELS", "CONTRACT_PAYOUT_CHANNELS",
-                     "CONTRACT_PANEL_TITLES", "CONTRACT_PANEL_TEXTS", "CONTRACT_PANEL_IMAGES"):
-            if _key in _saved_features:
-                globals()[_key] = _saved_features[_key]
-    else:
-        with open(_FEATURES_FILE, "w", encoding="utf-8") as _f:
-            _json.dump({
-                "CONTRACT_BUTTONS": CONTRACT_BUTTONS,
-                "CONTRACT_PANEL_CHANNELS": CONTRACT_PANEL_CHANNELS,
-                "CONTRACT_PAYOUT_CHANNELS": CONTRACT_PAYOUT_CHANNELS,
-                "CONTRACT_PANEL_TITLES": CONTRACT_PANEL_TITLES,
-                "CONTRACT_PANEL_TEXTS": CONTRACT_PANEL_TEXTS,
-                "CONTRACT_PANEL_IMAGES": CONTRACT_PANEL_IMAGES,
-            }, _f, ensure_ascii=False, indent=2)
-except Exception as _exc:
-    print(f"[FEATURE CONFIG] Не удалось загрузить постоянные настройки: {_exc}")
+def _merge_defaults(defaults, saved):
+    if not isinstance(saved, dict):
+        return _copy.deepcopy(defaults), True
+    result = _copy.deepcopy(saved)
+    changed = False
+    for key, value in defaults.items():
+        if key not in result:
+            result[key] = _copy.deepcopy(value)
+            changed = True
+        elif isinstance(value, dict) and isinstance(result[key], dict):
+            result[key], nested = _merge_defaults(value, result[key])
+            changed = changed or nested
+    return result, changed
+
+def _load_settings():
+    names = (
+        "FAMILY_APPLICATIONS", "VACATIONS", "CONTRACT_PAYOUT_CHANNELS",
+        "CONTRACT_PANEL_CHANNELS", "CONTRACT_PANEL_TITLES", "CONTRACT_PANEL_TEXTS",
+        "CONTRACT_PANEL_IMAGES", "CONTRACT_BUTTONS", "CONTRACT_LEVELS",
+        "REACTION_ROLE_MESSAGES",
+    )
+    defaults = {name: globals()[name] for name in names}
+    try:
+        _os.makedirs(_os.path.dirname(SETTINGS_FILE), exist_ok=True)
+        if _os.path.exists(SETTINGS_FILE):
+            with open(SETTINGS_FILE, "r", encoding="utf-8") as file:
+                saved = _json.load(file)
+            merged, changed = _merge_defaults(defaults, saved)
+        else:
+            merged, changed = _copy.deepcopy(defaults), True
+        for name in names:
+            globals()[name] = merged[name]
+        if changed:
+            with open(SETTINGS_FILE, "w", encoding="utf-8") as file:
+                _json.dump(merged, file, ensure_ascii=False, indent=2)
+    except Exception as exc:
+        print(f"[FEATURE CONFIG] Не удалось загрузить постоянные настройки {SETTINGS_FILE}: {exc}")
+
+_load_settings()
+
+def is_family_enabled(server: str) -> bool:
+    return bool(FAMILY_APPLICATIONS.get(server, False))
+
+def is_vacation_enabled(server: str) -> bool:
+    return bool(VACATIONS.get(server, False))
+
+def is_contract_level_enabled(server: str, contract_key: str, option_value: str) -> bool:
+    return bool(CONTRACT_LEVELS.get(server, {}).get(contract_key, {}).get(option_value, True))
