@@ -11,10 +11,15 @@ class ContractOptionSelect(discord.ui.Select):
     def __init__(self,server,key):
         self.server,self.key=server,key
         item=next(i for i in feature_config.CONTRACT_BUTTONS[server] if i["key"]==key)
-        options=item["options"][:10]
-        super().__init__(placeholder="Выберите опцию из меню:",options=[
-            discord.SelectOption(label=str(o["label"])[:100],value=str(o["value"])[:100],
-                                 description=str(o.get("description",""))[:100] or None) for o in options])
+        options = [
+            option for option in item["options"]
+            if feature_config.is_contract_level_enabled(server, key, str(option["value"]))
+        ][:10]
+        super().__init__(placeholder="Выберите опцию из меню:", options=[
+            discord.SelectOption(label=str(o["label"])[:100], value=str(o["value"])[:100],
+                                 description=str(o.get("description", ""))[:100] or None)
+            for o in options
+        ], disabled=not bool(options))
     async def callback(self,interaction):
         if not await ensure_consent(interaction):
             return
@@ -105,7 +110,13 @@ class ContractPanelButton(discord.ui.Button):
 class ContractPanelView(discord.ui.View):
     def __init__(self,server):
         super().__init__(timeout=None)
-        for item in feature_config.CONTRACT_BUTTONS[server][:20]: self.add_item(ContractPanelButton(server,item["key"],item))
+        for item in feature_config.CONTRACT_BUTTONS[server][:20]:
+            enabled_options = [
+                option for option in item["options"]
+                if feature_config.is_contract_level_enabled(server, item["key"], str(option["value"]))
+            ]
+            if enabled_options:
+                self.add_item(ContractPanelButton(server, item["key"], item))
 
 async def publish_contract_panel(guild,server):
     channel=guild.get_channel(feature_config.CONTRACT_PANEL_CHANNELS[server])
