@@ -113,7 +113,17 @@ def _load_settings():
                 saved = _json.load(file)
             merged, changed = _merge_defaults(defaults, saved)
         else:
-            merged, changed = _copy.deepcopy(defaults), True
+            # Однократно переносим старые настройки контрактов, если они
+            # были сохранены предыдущей версией в отдельном JSON-файле.
+            legacy_file = _os.getenv("BLIN_LEGACY_FEATURES_FILE", "/app/data/bot_features_overrides.json")
+            legacy = {}
+            if _os.path.exists(legacy_file):
+                try:
+                    with open(legacy_file, "r", encoding="utf-8") as file:
+                        legacy = _json.load(file)
+                except Exception as exc:
+                    print(f"[FEATURE CONFIG] Не удалось прочитать старый конфиг: {exc}")
+            merged, changed = _merge_defaults(defaults, legacy)
         for name in names:
             globals()[name] = merged[name]
         if changed:
