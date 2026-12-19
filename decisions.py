@@ -401,17 +401,14 @@ def _contract_payout(item):
         return 0, 0, Decimal("0")
 
     try:
-        # В конфиге цены записаны в двух форматах:
-        # 5,000 / 15,000 — это 5 000 / 15 000 денежных единиц,
-        # 1,2234 — это 1,2234 тысячи (то есть 1 223,4 за единицу),
-        # 700 / 800 — уже полная цена, без пересчёта.
+        # Цены с тремя цифрами после запятой — целые суммы с разделителем
+        # тысяч (например, 5,000 = 5000). Четыре цифры после запятой —
+        # дробная ставка (например, 1,2234 = 1.2234), без умножения на 1000.
         raw_price = str(price_text).strip().replace(" ", "").replace("\\u00a0", "")
         if "," in raw_price:
             whole, fraction = raw_price.rsplit(",", 1)
             if len(fraction) == 3 and whole.lstrip("-").isdigit():
                 unit_price = Decimal(whole + fraction)
-            elif len(fraction) == 4 and whole.lstrip("-").isdigit():
-                unit_price = Decimal(raw_price.replace(",", ".")) * Decimal("1000")
             else:
                 unit_price = Decimal(raw_price.replace(",", "."))
         else:
