@@ -205,10 +205,11 @@ async def sync_member(member):
         logger.exception("Ошибка изменения никнейма участника %s", member.id)
     return False
 
-async def _sync_locked(member):
+async def _sync_locked(member, delay=0.0):
     lock = _locks.setdefault(member.id, asyncio.Lock())
     async with lock:
-        await asyncio.sleep(0.15)
+        if delay:
+            await asyncio.sleep(delay)
         fresh = member.guild.get_member(member.id) or member
         return await sync_member(fresh)
 
@@ -233,7 +234,7 @@ async def handle_audit_entry(entry):
             member = await entry.guild.fetch_member(target_id)
         except (discord.NotFound, discord.Forbidden, discord.HTTPException):
             return
-    await _sync_locked(member)
+    await _sync_locked(member, delay=1.0)
 
 async def scan_members(guild, members):
     checked = changed = skipped = 0
