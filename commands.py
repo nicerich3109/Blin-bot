@@ -200,8 +200,8 @@ def register_commands(bot: commands.Bot):
         app_commands.Choice(name="Выключить", value="off"),
     ])
     async def cmd_nickname_autocheck(interaction: discord.Interaction, состояние: str):
-        if interaction.guild is None or not _nickname_admin(interaction):
-            await interaction.response.send_message("❌ Команда доступна только указанному пользователю или администраторам.", ephemeral=True)
+        if interaction.guild is None or interaction.user.id != 769583564030738464:
+            await interaction.response.send_message("❌ Эта команда доступна только владельцу настройки автоматизации никнеймов.", ephemeral=True)
             return
         enabled = состояние == "on"
         set_auto_check_enabled(enabled)
