@@ -184,6 +184,104 @@ def register_commands(bot: commands.Bot):
         await interaction.followup.send(message, ephemeral=True)
 
 
+    from role_nickname_sync import (
+        set_auto_check_enabled, get_auto_check_enabled, add_exemption,
+        remove_exemption, scan_members, scan_role_members, scan_all_members,
+        is_exempt,
+    )
+
+    def _nickname_admin(interaction: discord.Interaction) -> bool:
+        return interaction.user.id == 769583564030738464 or interaction.user.guild_permissions.administrator
+
+    @bot.tree.command(name="ник_автопроверка", description="Включить или выключить проверку никнеймов после запуска")
+    @app_commands.describe(состояние="Включить или выключить автопроверку")
+    @app_commands.choices(состояние=[
+        app_commands.Choice(name="Включить", value="on"),
+        app_commands.Choice(name="Выключить", value="off"),
+    ])
+    async def cmd_nickname_autocheck(interaction: discord.Interaction, состояние: str):
+        if interaction.guild is None or not _nickname_admin(interaction):
+            await interaction.response.send_message("❌ Команда доступна только указанному пользователю или администраторам.", ephemeral=True)
+            return
+        enabled = состояние == "on"
+        set_auto_check_enabled(enabled)
+        await interaction.response.send_message(
+            f"✅ Проверка никнеймов после запуска {'включена' if enabled else 'выключена'}.",
+            ephemeral=True,
+        )
+
+    @bot.tree.command(name="ник_проверить", description="Проверить и исправить никнеймы участников")
+    @app_commands.describe(
+        режим="Кого проверять",
+        цели="ID/упоминания через запятую для списка участников или ID ролей через запятую для списка ролей",
+    )
+    @app_commands.choices(режим=[
+        app_commands.Choice(name="Всех участников", value="all"),
+        app_commands.Choice(name="Одного участника", value="member"),
+        app_commands.Choice(name="Список участников", value="members"),
+        app_commands.Choice(name="Одну роль", value="role"),
+        app_commands.Choice(name="Список ролей", value="roles"),
+    ])
+    async def cmd_nickname_check(interaction: discord.Interaction, режим: str, цели: str = ""):
+        if interaction.guild is None or not _nickname_admin(interaction):
+            await interaction.response.send_message("❌ Команда доступна только указанному пользователю или администраторам.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        guild = interaction.guild
+        try:
+            if режим == "all":
+                checked, changed, skipped = await scan_all_members(guild)
+            else:
+                tokens = [x.strip().strip("<@!&>") for x in цели.split(",") if x.strip()]
+                ids = []
+                for token in tokens:
+                    if not token.isdigit():
+                        continue
+                    ids.append(int(token))
+                if режим in ("member", "members"):
+                    members = [guild.get_member(uid) for uid in ids]
+                    members = [m for m in members if m is not None]
+                    if режим == "member" and len(members) != 1:
+                        await interaction.followup.send("Укажите ID или упоминание одного участника.", ephemeral=True)
+                        return
+                    checked, changed, skipped = await scan_members(guild, members)
+                else:
+                    roles = [guild.get_role(uid) for uid in ids]
+                    roles = [role for role in roles if role is not None]
+                    if режим == "role" and len(roles) != 1:
+                        await interaction.followup.send("Укажите ID одной роли.", ephemeral=True)
+                        return
+                    if not roles:
+                        await interaction.followup.send("Не удалось найти указанные роли. Передавайте ID ролей через запятую.", ephemeral=True)
+                        return
+                    checked, changed, skipped = await scan_role_members(guild, roles)
+            await interaction.followup.send(
+                f"✅ Проверка завершена. Проверено: **{checked}**, исправлено: **{changed}**, пропущено/исключено: **{skipped}**.",
+                ephemeral=True,
+            )
+        except Exception as exc:
+            await interaction.followup.send(f"❌ Ошибка проверки: {exc}", ephemeral=True)
+
+    @bot.tree.command(name="ник_исключение", description="Добавить участника в исключения проверки никнейма или убрать из них")
+    @app_commands.describe(участник="Участник", действие="Добавить или убрать исключение")
+    @app_commands.choices(действие=[
+        app_commands.Choice(name="Добавить", value="add"),
+        app_commands.Choice(name="Убрать", value="remove"),
+    ])
+    async def cmd_nickname_exemption(interaction: discord.Interaction, участник: discord.Member, действие: str):
+        if interaction.guild is None or not _nickname_admin(interaction):
+            await interaction.response.send_message("❌ Команда доступна только указанному пользователю или администраторам.", ephemeral=True)
+            return
+        if действие == "add":
+            add_exemption(участник.id)
+            result = "добавлен в исключения"
+        else:
+            remove_exemption(участник.id)
+            result = "удалён из исключений"
+        await interaction.response.send_message(f"✅ {участник.mention} {result}.", ephemeral=True)
+
+
+
     @bot.tree.command(name="восстановить_заявки", description="Восстановить отсутствующие заявки из логов")
     @app_commands.default_permissions(administrator=True)
     async def cmd_restore_applications(interaction: discord.Interaction):
