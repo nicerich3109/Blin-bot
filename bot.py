@@ -26,7 +26,7 @@ from roles_data import save_roles
 from consent_view import StandaloneConsentView
 from reaction_roles import publish_reaction_role_messages, handle_reaction_add, handle_reaction_remove
 from decisions import restore_join_ticket_cleanup
-from role_nickname_sync import handle_audit_entry
+from role_nickname_sync import handle_audit_entry, startup_check
 
 intents = discord.Intents.default()
 intents.members = True
@@ -79,6 +79,9 @@ bot = BlinBot(command_prefix="!", intents=intents)
 @bot.event
 async def on_ready():
     logger.info("Бот запущен как %s (ID: %s)", bot.user, bot.user.id)
+    if not getattr(bot, "_nickname_startup_checked", False):
+        bot._nickname_startup_checked = True
+        await startup_check(bot)
     for guild in bot.guilds:
         try:
             await restore_join_ticket_cleanup(guild)
