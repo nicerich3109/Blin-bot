@@ -111,6 +111,9 @@ REACTION_ROLE_MESSAGES = {
 # при обновлении кода из GitHub. Его можно редактировать на хостинге.
 CONFIG_OVERRIDES_FILE = os.getenv("BLIN_CONFIG_FILE", "/app/data/config_overrides.json")
 
+# Автоматически проверять все ники после запуска бота.
+NICKNAME_AUTO_CHECK_ON_START = True
+
 def _load_persistent_overrides():
     excluded = {"TOKEN", "CONFIG_OVERRIDES_FILE"}
     defaults = {
