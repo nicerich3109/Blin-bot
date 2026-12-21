@@ -249,7 +249,13 @@ async def scan_members(guild, members):
 
 async def scan_role_members(guild, roles):
     role_ids = {r.id for r in roles}
-    members = [m for m in guild.members if any(r.id in role_ids for r in m.roles)]
+    members = []
+    try:
+        async for member in guild.fetch_members(limit=None):
+            if any(role.id in role_ids for role in member.roles):
+                members.append(member)
+    except discord.HTTPException:
+        members = [m for m in guild.members if any(r.id in role_ids for r in m.roles)]
     return await scan_members(guild, members)
 
 async def scan_all_members(guild):
