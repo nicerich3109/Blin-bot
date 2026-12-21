@@ -239,8 +239,16 @@ def register_commands(bot: commands.Bot):
                         continue
                     ids.append(int(token))
                 if режим in ("member", "members"):
-                    members = [guild.get_member(uid) for uid in ids]
-                    members = [m for m in members if m is not None]
+                    members = []
+                    for uid in ids:
+                        member = guild.get_member(uid)
+                        if member is None:
+                            try:
+                                member = await guild.fetch_member(uid)
+                            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                                member = None
+                        if member is not None:
+                            members.append(member)
                     if режим == "member" and len(members) != 1:
                         await interaction.followup.send("Укажите ID или упоминание одного участника.", ephemeral=True)
                         return
