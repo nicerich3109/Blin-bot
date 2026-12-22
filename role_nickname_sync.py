@@ -14,6 +14,8 @@ _STATE_FILE = os.getenv("BLIN_NICK_SYNC_STATE", "/app/data/nickname_sync_state.j
 _locks = {}
 
 ROLE_FORMATS = {
+    config.RECRUIT_ST: ("Recrut", "ST"),
+    config.RECRUIT_CM: ("Recrut", "CM"),
     1525147604227198976: ("New", "ST"),
     1372267300366979228: ("New", "CM"),
     1525147528700494055: ("Main", "ST"),
@@ -174,6 +176,7 @@ async def sync_member(member):
     if not matches:
         return False
     priority = [
+        config.RECRUIT_ST, config.RECRUIT_CM,
         1579565206315475157, 1579565541495017542,
         1565437783798055074, 1525248468405453031, 1372267300408791091,
         1525147059672580187, 1410714327773745222,
