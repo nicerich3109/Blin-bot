@@ -49,6 +49,16 @@ class VacationModal(discord.ui.Modal, title="Заявка на отпуск"):
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         until_dt = utils.combine_vacation_datetime(until_date, until_time)
+        # Для всех, кроме владельца бота, максимальная длительность отпуска — 365 дней.
+        owner_id = 769583564030738464
+        if interaction.user.id != owner_id and target_id != owner_id:
+            from datetime import timedelta
+            if until_dt > utils.now() + timedelta(days=365):
+                await interaction.followup.send(
+                    "❌ Максимальный срок отпуска — **1 год (365 дней)**. Укажите дату окончания не позднее чем через год.",
+                    ephemeral=True,
+                )
+                return
         await create_vacation_request(interaction, self.server, target_id, until_dt, str(self.reason_input.value))
 
 
