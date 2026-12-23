@@ -276,6 +276,15 @@ async def _decide_vacation(guild, staff_member, vac_id, accepted, reason):
     if vac["status"] != "pending":
         return False, f"Заявка `{vac_id}` уже обработана (статус: {vac['status']})."
 
+    # Заявитель и участник, на которого оформлен отпуск, не могут
+    # самостоятельно одобрять/отклонять свою заявку. Владелец бота исключён
+    # из этого ограничения по его прямому указанию.
+    owner_id = 769583564030738464
+    if staff_member.id != owner_id and staff_member.id in {
+        vac.get("requester_id"), vac.get("target_id")
+    }:
+        return False, "Нельзя самостоятельно обрабатывать собственную заявку на отпуск."
+
     if not utils.is_vacation_staff(staff_member):
         return False, "У вас нет прав обрабатывать заявки на отпуск."
 
