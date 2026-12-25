@@ -24,7 +24,6 @@ DEFAULT_DATA = {
     "vacations": {},            # id заявки на отпуск ("CM-VAC-001") -> dict
     "persistent_messages": {},  # ключ -> message_id
     "join_cooldowns": {},       # user_id (str) -> ISO-время последней поданной заявки
-    "contracts": {},           # номер заявки на выплату -> dict
     "recruit_guard": {},         # счётчик и журнал нарушений рекрутинга
 }
 
@@ -42,7 +41,7 @@ def _migrate_server_labels(data: dict) -> dict:
     counters = data.setdefault("counters", {})
     counters["ST"] = max(int(counters.get("ST", 0)), ST_LEGACY_APPLICATIONS)
 
-    for section in ("applications", "vacations", "contracts"):
+    for section in ("applications", "vacations"):
         for item in data.setdefault(section, {}).values():
             if item.get("server") in labels:
                 item["server"] = labels[item["server"]]
@@ -102,9 +101,3 @@ def next_friend_number() -> str:
 def next_vacation_id(server: str) -> str:
     DATA["vac_counters"][server] += 1
     return f"{server}-VAC-{DATA['vac_counters'][server]:03d}"
-
-
-def next_contract_id(server: str) -> str:
-    DATA["counters"].setdefault("CONTRACT", 0)
-    DATA["counters"]["CONTRACT"] += 1
-    return f"{server}-CON-{DATA['counters']['CONTRACT']:03d}"
