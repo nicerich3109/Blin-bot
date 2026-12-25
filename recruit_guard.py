@@ -1,0 +1,186 @@
+# -*- coding: utf-8 -*-
+"""Защита от ручной выдачи рекрутерских рангов в обход одобренной заявки."""
+import asyncio
+from datetime import datetime, timezone
+
+import discord
+import storage
+from logger_setup import logger
+
+GUILD_ID = 1372267300366979223
+OWNER_ID = 769583564030738464
+SERVER_ADMIN_ROLE_ID = 1372267300366971093
+WARNING_COOLDOWN_SECONDS = 15
+MAX_RECENT_INCIDENTS = 8
+
+CONTROLLED_ROLES = {
+    1525147604227198976, 1372267300366979228,
+    1525147528700494055, 1372267300366979225,
+    1544281442266259506, 1544285439869976669,
+    1579565206315475157, 1579565541495017542,
+}
+_warning_last_sent = {}
+_guard_lock = asyncio.Lock()
+
+
+def _role_ids_from_audit(diff_value):
+    result = set()
+    for item in diff_value or []:
+        role_id = getattr(item, "id", item if isinstance(item, int) else None)
+        if role_id is not None:
+            result.add(int(role_id))
+    return result
+
+
+def _has_accepted_join_application(user_id):
+    return any(
+        int(app.get("applicant_id", 0) or 0) == int(user_id)
+        and app.get("type") != "friend"
+        and app.get("status") == "accepted"
+        for app in storage.DATA.get("applications", {}).values()
+    )
+
+
+def _static_for_user(user_id):
+    matches = [
+        app for app in storage.DATA.get("applications", {}).values()
+        if int(app.get("applicant_id", 0) or 0) == int(user_id)
+        and app.get("type") != "friend" and app.get("static")
+    ]
+    return str(matches[-1].get("static")) if matches else "не найден"
+
+
+def _guard_state():
+    state = storage.DATA.setdefault("recruit_guard", {})
+    state.setdefault("total", 0)
+    state.setdefault("by_actor", {})
+    state.setdefault("recent", [])
+    state.setdefault("owner_dm_message_id", None)
+    return state
+
+
+def _format_owner_report(state):
+    lines = [f"Всего зафиксировано нарушений: {state.get('total', 0)}", "", "Повторные нарушения:"]
+    leaders = sorted(state.get("by_actor", {}).items(), key=lambda pair: int(pair[1]), reverse=True)[:5]
+    lines.extend([f"• <@{uid}> — {count}" for uid, count in leaders] or ["Пока нарушений нет."])
+    lines.extend(["", f"Последние нарушения (до {MAX_RECENT_INCIDENTS}):"])
+    for item in reversed(state.get("recent", [])[-MAX_RECENT_INCIDENTS:]):
+        lines.append(
+            f"{item.get('time', 'время неизвестно')}\\n"
+            f"Нарушитель: {item.get('actor_name')} (ID {item.get('actor_id')})\\n"
+            f"Статик: {item.get('static')}\\n"
+            f"Получатель: {item.get('target_name')} (ID {item.get('target_id')})\\n"
+            f"Роль: {item.get('role_name')} (ID {item.get('role_id')})"
+        )
+    return "\\n\\n".join(lines)[:1990]
+
+
+async def _update_owner_message(bot, state):
+    try:
+        owner = bot.get_user(OWNER_ID) or await bot.fetch_user(OWNER_ID)
+        dm = await owner.create_dm()
+        content = _format_owner_report(state)
+        message = None
+        if state.get("owner_dm_message_id"):
+            try:
+                message = await dm.fetch_message(int(state["owner_dm_message_id"]))
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                pass
+        if message:
+            await message.edit(content=content)
+        else:
+            message = await dm.send(content)
+            state["owner_dm_message_id"] = message.id
+        await storage.persist()
+    except discord.HTTPException:
+        logger.exception("Не удалось обновить личный журнал нарушений владельца")
+
+
+async def _warn_initiator(actor):
+    now = asyncio.get_running_loop().time()
+    if now - _warning_last_sent.get(actor.id, 0) < WARNING_COOLDOWN_SECONDS:
+        return
+    try:
+        await actor.send(
+            "⚠️ **Попытка нарушения правил рекрутинга зафиксирована.**\\n"
+            "Выданная роль снята автоматически. Информация об инциденте отправлена руководству."
+        )
+        _warning_last_sent[actor.id] = now
+    except discord.HTTPException:
+        logger.info("Не удалось отправить предупреждение нарушителю %s в ЛС", actor.id)
+
+
+async def handle_role_audit_entry(bot, entry):
+    if entry.guild is None or entry.guild.id != GUILD_ID:
+        return
+    if entry.action != discord.AuditLogAction.member_role_update:
+        return
+    actor_id = getattr(entry, "user_id", None) or getattr(getattr(entry, "user", None), "id", None)
+    target_id = getattr(getattr(entry, "target", None), "id", None)
+    if not actor_id or not target_id or (bot.user and int(actor_id) == bot.user.id):
+        return
+    actor = entry.guild.get_member(int(actor_id))
+    if actor is None:
+        try:
+            actor = await entry.guild.fetch_member(int(actor_id))
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            return
+    if actor.id == OWNER_ID or actor.guild_permissions.administrator:
+        return
+    if any(role.id == SERVER_ADMIN_ROLE_ID for role in actor.roles):
+        return
+
+    before = _role_ids_from_audit(getattr(entry.changes.before, "roles", None))
+    after = _role_ids_from_audit(getattr(entry.changes.after, "roles", None))
+    added_ids = (after - before) & CONTROLLED_ROLES
+    if not added_ids:
+        return
+
+    target = entry.guild.get_member(int(target_id))
+    if target is None:
+        try:
+            target = await entry.guild.fetch_member(int(target_id))
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            return
+    if target.bot or _has_accepted_join_application(target.id):
+        return
+
+    async with _guard_lock:
+        if _has_accepted_join_application(target.id):
+            return
+        roles = [entry.guild.get_role(rid) for rid in added_ids]
+        roles = [role for role in roles if role and role in target.roles]
+        if not roles:
+            return
+        try:
+            await target.remove_roles(
+                *roles,
+                reason=f"Защита рекрутинга: выдача без одобренной заявки; инициатор {actor.id}",
+            )
+        except discord.HTTPException:
+            logger.exception("Не удалось снять роли с %s после действия %s", target.id, actor.id)
+            return
+
+        created_at = getattr(entry, "created_at", None) or datetime.now(timezone.utc)
+        state = _guard_state()
+        state["total"] = int(state.get("total", 0)) + 1
+        counts = state.setdefault("by_actor", {})
+        counts[str(actor.id)] = int(counts.get(str(actor.id), 0)) + 1
+        for role in roles:
+            state.setdefault("recent", []).append({
+                "time": created_at.strftime("%d.%m.%Y %H:%M:%S UTC"),
+                "actor_id": actor.id,
+                "actor_name": f"{actor} / {actor.display_name}",
+                "static": _static_for_user(actor.id),
+                "target_id": target.id,
+                "target_name": target.display_name,
+                "role_id": role.id,
+                "role_name": role.name,
+            })
+        state["recent"] = state.get("recent", [])[-100:]
+        await storage.persist()
+
+    await _warn_initiator(actor)
+    await _update_owner_message(bot, state)
+    logger.warning("Обход рекрутинга: инициатор=%s, получатель=%s, роли=%s",
+                   actor.id, target.id, [role.id for role in roles])
