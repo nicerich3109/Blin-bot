@@ -21,7 +21,6 @@ from vacations import (
     restore_vacation_schedules,
 )
 from commands import register_commands
-from contracts import ContractPanelView, publish_contract_panel
 from roles_data import save_roles
 from consent_view import StandaloneConsentView
 from reaction_roles import publish_reaction_role_messages, handle_reaction_add, handle_reaction_remove
@@ -43,8 +42,6 @@ class BlinBot(commands.Bot):
         self.add_view(StandaloneConsentView())
         self.add_view(VacationInfoView("CM"))
         self.add_view(VacationInfoView("ST"))
-        self.add_view(ContractPanelView("CM"))
-        self.add_view(ContractPanelView("ST"))
 
         for number, app in storage.DATA["applications"].items():
             if app.get("status") == "pending":
@@ -53,10 +50,6 @@ class BlinBot(commands.Bot):
         for vac_id, vac in storage.DATA["vacations"].items():
             if vac.get("status") == "pending":
                 self.add_view(RequestDecisionView("vacation", vac_id))
-
-        for contract_id, contract in storage.DATA["contracts"].items():
-            if contract.get("status") == "pending":
-                self.add_view(RequestDecisionView("contract", contract_id))
 
         register_commands(self)
 
@@ -109,8 +102,6 @@ async def on_ready():
 
         logger.info("Инициализация сообщений Blin в гильдии %s (%s)", guild.name, guild.id)
         try:
-            await publish_contract_panel(guild, "CM")
-            await publish_contract_panel(guild, "ST")
             await publish_reaction_role_messages(guild)
         except Exception:
             logger.exception("Ошибка публикации дополнительных панелей в гильдии %s", guild.id)
