@@ -66,13 +66,13 @@ def _format_owner_report(state):
     lines.extend(["", f"Последние нарушения (до {MAX_RECENT_INCIDENTS}):"])
     for item in reversed(state.get("recent", [])[-MAX_RECENT_INCIDENTS:]):
         lines.append(
-            f"{item.get('time', 'время неизвестно')}\\n"
-            f"Нарушитель: {item.get('actor_name')} (ID {item.get('actor_id')})\\n"
-            f"Статик: {item.get('static')}\\n"
-            f"Получатель: {item.get('target_name')} (ID {item.get('target_id')})\\n"
+            f"{item.get('time', 'время неизвестно')}\n"
+            f"Нарушитель: {item.get('actor_name')} (ID {item.get('actor_id')})\n"
+            f"Статик: {item.get('static')}\n"
+            f"Получатель: {item.get('target_name')} (ID {item.get('target_id')})\n"
             f"Роль: {item.get('role_name')} (ID {item.get('role_id')})"
         )
-    return "\\n\\n".join(lines)[:1990]
+    return "\n\n".join(lines)[:1990]
 
 
 async def _update_owner_message(bot, state):
@@ -102,7 +102,7 @@ async def _warn_initiator(actor):
         return
     try:
         await actor.send(
-            "⚠️ **Попытка нарушения правил рекрутинга зафиксирована.**\\n"
+            "⚠️ **Попытка нарушения правил рекрутинга зафиксирована.**\n"
             "Выданная роль снята автоматически. Информация об инциденте отправлена руководству."
         )
         _warning_last_sent[actor.id] = now
@@ -166,17 +166,16 @@ async def handle_role_audit_entry(bot, entry):
         state["total"] = int(state.get("total", 0)) + 1
         counts = state.setdefault("by_actor", {})
         counts[str(actor.id)] = int(counts.get(str(actor.id), 0)) + 1
-        for role in roles:
-            state.setdefault("recent", []).append({
-                "time": created_at.strftime("%d.%m.%Y %H:%M:%S UTC"),
-                "actor_id": actor.id,
-                "actor_name": f"{actor} / {actor.display_name}",
-                "static": _static_for_user(actor.id),
-                "target_id": target.id,
-                "target_name": target.display_name,
-                "role_id": role.id,
-                "role_name": role.name,
-            })
+        state.setdefault("recent", []).append({
+            "time": created_at.strftime("%d.%m.%Y %H:%M:%S UTC"),
+            "actor_id": actor.id,
+            "actor_name": f"{actor} / {actor.display_name}",
+            "static": _static_for_user(actor.id),
+            "target_id": target.id,
+            "target_name": target.display_name,
+            "role_id": ", ".join(str(role.id) for role in roles),
+            "role_name": ", ".join(role.name for role in roles),
+        })
         state["recent"] = state.get("recent", [])[-100:]
         await storage.persist()
 
