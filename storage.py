@@ -25,6 +25,7 @@ DEFAULT_DATA = {
     "persistent_messages": {},  # ключ -> message_id
     "join_cooldowns": {},       # user_id (str) -> ISO-время последней поданной заявки
     "contracts": {},           # номер заявки на выплату -> dict
+    "recruit_guard": {},         # счётчик и журнал нарушений рекрутинга
 }
 
 
