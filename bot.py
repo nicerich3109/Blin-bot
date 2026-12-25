@@ -27,6 +27,7 @@ from consent_view import StandaloneConsentView
 from reaction_roles import publish_reaction_role_messages, handle_reaction_add, handle_reaction_remove
 from decisions import restore_join_ticket_cleanup
 from role_nickname_sync import handle_audit_entry, startup_check
+from recruit_guard import handle_role_audit_entry
 
 intents = discord.Intents.default()
 intents.members = True
@@ -183,6 +184,7 @@ async def on_raw_reaction_remove(payload):
 @bot.event
 async def on_audit_log_entry_create(entry):
     try:
+        await handle_role_audit_entry(bot, entry)
         await handle_audit_entry(entry)
     except Exception:
         logger.exception("Ошибка синхронизации ника/ролей по журналу аудита")
