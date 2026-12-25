@@ -13,12 +13,13 @@ SERVER_ADMIN_ROLE_ID = 1372267300366971093
 WARNING_COOLDOWN_SECONDS = 15
 MAX_RECENT_INCIDENTS = 8
 
-CONTROLLED_ROLES = {
-    1525147604227198976, 1372267300366979228,
-    1525147528700494055, 1372267300366979225,
-    1544281442266259506, 1544285439869976669,
-    1579565206315475157, 1579565541495017542,
+ROLE_SERVERS = {
+    1525147604227198976: "ST", 1372267300366979228: "CM",
+    1525147528700494055: "ST", 1372267300366979225: "CM",
+    1544281442266259506: "ST", 1544285439869976669: "CM",
+    1579565206315475157: "ST", 1579565541495017542: "CM",
 }
+CONTROLLED_ROLES = set(ROLE_SERVERS)
 _warning_last_sent = {}
 _guard_lock = asyncio.Lock()
 _owner_message_lock = asyncio.Lock()
@@ -33,10 +34,11 @@ def _role_ids_from_audit(diff_value):
     return result
 
 
-def _has_accepted_join_application(user_id):
+def _has_accepted_join_application(user_id, server):
     return any(
         int(app.get("applicant_id", 0) or 0) == int(user_id)
         and app.get("type") != "friend"
+        and app.get("server") == server
         and app.get("status") == "accepted"
         for app in storage.DATA.get("applications", {}).values()
     )
@@ -144,13 +146,26 @@ async def handle_role_audit_entry(bot, entry):
             target = await entry.guild.fetch_member(int(target_id))
         except (discord.NotFound, discord.Forbidden, discord.HTTPException):
             return
-    if target.bot or _has_accepted_join_application(target.id):
+    if target.bot:
+        return
+
+    # Одобрение учитывается отдельно для Crime и State: заявка в одной
+    # семье не разрешает вручную выдавать ранги другой семьи.
+    unauthorized_ids = {
+        role_id for role_id in added_ids
+        if not _has_accepted_join_application(target.id, ROLE_SERVERS[role_id])
+    }
+    if not unauthorized_ids:
         return
 
     async with _guard_lock:
-        if _has_accepted_join_application(target.id):
+        unauthorized_ids = {
+            role_id for role_id in unauthorized_ids
+            if not _has_accepted_join_application(target.id, ROLE_SERVERS[role_id])
+        }
+        if not unauthorized_ids:
             return
-        roles = [entry.guild.get_role(rid) for rid in added_ids]
+        roles = [entry.guild.get_role(rid) for rid in unauthorized_ids]
         roles = [role for role in roles if role and role in target.roles]
         if not roles:
             return
