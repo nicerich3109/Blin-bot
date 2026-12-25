@@ -24,7 +24,6 @@ DEFAULT_DATA = {
     "vacations": {},            # id заявки на отпуск ("CM-VAC-001") -> dict
     "persistent_messages": {},  # ключ -> message_id
     "join_cooldowns": {},       # user_id (str) -> ISO-время последней поданной заявки
-    "recruit_guard": {},         # счётчик и журнал нарушений рекрутинга
 }
 
 
