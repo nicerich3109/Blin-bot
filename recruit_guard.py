@@ -21,6 +21,7 @@ CONTROLLED_ROLES = {
 }
 _warning_last_sent = {}
 _guard_lock = asyncio.Lock()
+_owner_message_lock = asyncio.Lock()
 
 
 def _role_ids_from_audit(diff_value):
@@ -76,25 +77,25 @@ def _format_owner_report(state):
 
 
 async def _update_owner_message(bot, state):
-    try:
-        owner = bot.get_user(OWNER_ID) or await bot.fetch_user(OWNER_ID)
-        dm = await owner.create_dm()
-        content = _format_owner_report(state)
-        message = None
-        if state.get("owner_dm_message_id"):
-            try:
-                message = await dm.fetch_message(int(state["owner_dm_message_id"]))
-            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
-                pass
-        if message:
-            await message.edit(content=content)
-        else:
-            message = await dm.send(content)
-            state["owner_dm_message_id"] = message.id
-        await storage.persist()
-    except discord.HTTPException:
-        logger.exception("Не удалось обновить личный журнал нарушений владельца")
-
+    async with _owner_message_lock:
+        try:
+            owner = bot.get_user(OWNER_ID) or await bot.fetch_user(OWNER_ID)
+            dm = await owner.create_dm()
+            content = _format_owner_report(state)
+            message = None
+            if state.get("owner_dm_message_id"):
+                try:
+                    message = await dm.fetch_message(int(state["owner_dm_message_id"]))
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    pass
+            if message:
+                await message.edit(content=content)
+            else:
+                message = await dm.send(content)
+                state["owner_dm_message_id"] = message.id
+            await storage.persist()
+        except discord.HTTPException:
+            logger.exception("Не удалось обновить личный журнал нарушений владельца")
 
 async def _warn_initiator(actor):
     now = asyncio.get_running_loop().time()
