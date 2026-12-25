@@ -4,14 +4,10 @@
 """
 
 import asyncio
-import math
-from decimal import Decimal, InvalidOperation
-
 import discord
 
 import config
 import storage
-import bot_features_config as feature_config
 import utils
 import consent_storage
 from logger_setup import logger
@@ -19,7 +15,6 @@ from logger_setup import logger
 KIND_JOIN = "join"
 KIND_FRIEND = "friend"
 KIND_VACATION = "vacation"
-KIND_CONTRACT = "contract"
 
 # Отложенное удаление обработанных тикетов. Данные заявки остаются в DATA.
 _TICKET_DELETE_TASKS = {}
@@ -92,8 +87,6 @@ def find_kind(key: str):
         return (KIND_FRIEND if app.get("type") == "friend" else KIND_JOIN), key
     if key in storage.DATA["vacations"]:
         return KIND_VACATION, key
-    if key in storage.DATA["contracts"]:
-        return KIND_CONTRACT, key
     return None, None
 
 
@@ -103,8 +96,6 @@ async def decide_request(guild: discord.Guild, staff_member: discord.Member,
         return await _decide_join(guild, staff_member, key, accepted, reason)
     if kind == KIND_VACATION:
         return await _decide_vacation(guild, staff_member, key, accepted, reason)
-    if kind == KIND_CONTRACT:
-        return await _decide_contract(guild, staff_member, key, accepted, reason)
     return False, "Неизвестный тип заявки."
 
 
@@ -395,99 +386,3 @@ async def _finalize_vacation_log_message(guild, vac, vac_id, result_label, accep
         if not accepted and reason:
             embed.add_field(name="Причина отказа", value=reason, inline=False)
         await logs_channel.send(embed=embed)
-
-
-# ============================== КОНТРАКТЫ ================================
-
-def _contract_payout(item):
-    """Возвращает (целая выплата, количество, цена за единицу)."""
-    option = str(item.get("option", ""))
-    price_text = item.get("unit_price")
-
-    if price_text is None and " - " in option:
-        price_text = option.rsplit(" - ", 1)[1].strip()
-    if price_text is None:
-        return 0, 0, Decimal("0")
-
-    try:
-        # Цены с тремя цифрами после запятой — целые суммы с разделителем
-        # тысяч (например, 5,000 = 5000). Четыре цифры после запятой —
-        # дробная ставка (например, 1,2234 = 1.2234), без умножения на 1000.
-        raw_price = str(price_text).strip().replace(" ", "").replace("\\u00a0", "")
-        if "," in raw_price:
-            whole, fraction = raw_price.rsplit(",", 1)
-            if len(fraction) == 3 and whole.lstrip("-").isdigit():
-                unit_price = Decimal(whole + fraction)
-            else:
-                unit_price = Decimal(raw_price.replace(",", "."))
-        else:
-            unit_price = Decimal(raw_price)
-    except (InvalidOperation, ValueError):
-        return 0, 0, Decimal("0")
-
-    quantity = item.get("quantity")
-    if quantity is None:
-        # Старые заявки: количество есть только у контрактов с поштучной оплатой.
-        quantity = 1
-
-    try:
-        quantity = int(str(quantity).strip())
-    except (TypeError, ValueError):
-        quantity = 1
-
-    if quantity < 0:
-        quantity = 0
-
-    payout = math.floor(unit_price * quantity)
-    return payout, quantity, unit_price
-
-
-
-async def _decide_contract(guild, staff_member, number, accepted, reason):
-    item = storage.DATA["contracts"].get(number)
-    if item is None:
-        return False, f"Заявка {number} не найдена."
-    if item.get("status") != "pending":
-        return False, f"Заявка {number} уже обработана."
-    server = item["server"]
-    if not utils.is_recruiter(staff_member, server):
-        return False, "У вас нет прав обрабатывать заявки этого сервера."
-    item["status"] = "accepted" if accepted else "declined"
-    item["decided_by"] = staff_member.id
-    if reason:
-        item["decline_reason"] = reason
-    await storage.persist()
-    channel = guild.get_channel(feature_config.CONTRACT_PAYOUT_CHANNELS[server])
-    if channel and item.get("message_id"):
-        try:
-            msg = await channel.fetch_message(item["message_id"])
-            if msg.embeds:
-                emb = msg.embeds[0]
-                emb.title = f"{emb.title} — {'✅ Принята' if accepted else '❌ Отклонена'}"
-                emb.color = discord.Color.green() if accepted else discord.Color.red()
-                emb.add_field(name="Обработал", value=staff_member.mention, inline=True)
-                if not accepted and reason:
-                    emb.add_field(name="Причина отказа", value=reason, inline=False)
-                if accepted:
-                    payout, quantity, unit_price = _contract_payout(item)
-                    emb.add_field(name="Выплатить", value=f"{payout:,}".replace(",", " "), inline=True)
-                    emb.add_field(name="Кол-во", value=str(quantity), inline=True)
-                await msg.edit(embed=emb, view=None)
-        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
-            logger.exception("Не удалось обновить заявку на выплату %s", number)
-    member = await utils.get_member_safe(guild, item["requester_id"])
-    if member is not None and consent_storage.has_consent(member.id):
-        try:
-            if accepted:
-                await member.send(
-                    f"✅ Ваша заявка на выплату {number} ({utils.SERVER_NAMES[server]}) "
-                    f"принята сотрудником {staff_member.mention}."
-                )
-            else:
-                await member.send(
-                    f"❌ Ваша заявка на выплату {number} ({utils.SERVER_NAMES[server]}) "
-                    f"отклонена {staff_member.mention}. Причина: {reason or 'не указана'}"
-                )
-        except discord.HTTPException:
-            logger.warning("Не удалось отправить ЛС по заявке %s", number)
-    return True, f"Заявка {number} обработана: {'принята' if accepted else 'отклонена'}."
