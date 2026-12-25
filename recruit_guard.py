@@ -101,15 +101,16 @@ async def _warn_initiator(actor):
     now = asyncio.get_running_loop().time()
     if now - _warning_last_sent.get(actor.id, 0) < WARNING_COOLDOWN_SECONDS:
         return
+    # Ставим отметку до сетевого запроса, чтобы параллельные события
+    # одного инициатора не отправили несколько одинаковых ЛС.
+    _warning_last_sent[actor.id] = now
     try:
         await actor.send(
             "⚠️ **Попытка нарушения правил рекрутинга зафиксирована.**\n"
             "Выданная роль снята автоматически. Информация об инциденте отправлена руководству."
         )
-        _warning_last_sent[actor.id] = now
     except discord.HTTPException:
         logger.info("Не удалось отправить предупреждение нарушителю %s в ЛС", actor.id)
-
 
 async def handle_role_audit_entry(bot, entry):
     if entry.guild is None or entry.guild.id != GUILD_ID:
