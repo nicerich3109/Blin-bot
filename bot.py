@@ -71,7 +71,7 @@ class BlinBot(commands.Bot):
             await self.tree.sync()
 
 
-bot = BlinBot(command_prefix="!", intents=intents)
+bot = BlinBot(command_prefix="!", intents=intents, help_command=None)
 
 
 # Сообщения команд удаляются без отдельного уведомления.
