@@ -74,13 +74,14 @@ class BlinBot(commands.Bot):
 bot = BlinBot(command_prefix="!", intents=intents)
 
 
-# Сообщения, связанные с личной командой, удаляются через минуту.
-COMMAND_CLEANUP_DELAY = 60
+# Сообщения команд удаляются без отдельного уведомления.
+DM_COMMAND_CLEANUP_DELAY = 60
+GUILD_COMMAND_CLEANUP_DELAY = 5
 
 
-def _schedule_command_cleanup(*messages):
+def _schedule_command_cleanup(messages, delay):
     async def cleanup():
-        await asyncio.sleep(COMMAND_CLEANUP_DELAY)
+        await asyncio.sleep(delay)
         for item in messages:
             if item is None:
                 continue
@@ -112,16 +113,18 @@ async def _clear_owner_bot_dms(channel):
 
 @bot.listen("on_message")
 async def owner_text_commands(message: discord.Message):
-    """Личные текстовые команды доступны только владельцу."""
+    """Текстовые команды доступны только владельцу — в ЛС и на сервере."""
     if message.author.bot or message.author.id != OWNER_ID:
         return
-    if not isinstance(message.channel, discord.DMChannel):
+    if not isinstance(message.channel, (discord.DMChannel, discord.TextChannel, discord.Thread)):
         return
 
     content = message.content.strip().lower()
     if not content.startswith("!"):
         return
 
+    is_guild_command = message.guild is not None
+    cleanup_delay = GUILD_COMMAND_CLEANUP_DELAY if is_guild_command else DM_COMMAND_CLEANUP_DELAY
     related = [message]
 
     async def reply(text):
@@ -129,59 +132,96 @@ async def owner_text_commands(message: discord.Message):
         related.append(response)
         return response
 
+    def owner_reply_check(candidate: discord.Message):
+        return (
+            candidate.author.id == OWNER_ID
+            and candidate.channel.id == message.channel.id
+            and not candidate.author.bot
+        )
+
+    async def ask(prompt_text):
+        await reply(prompt_text)
+        try:
+            answer = await bot.wait_for("message", check=owner_reply_check, timeout=60)
+        except asyncio.TimeoutError:
+            await reply("Время ожидания истекло. Запусти команду ещё раз.")
+            return None
+        related.append(answer)
+        return answer
+
     if content == "!help":
         await reply(
             "**Личные команды Blin**\n"
-            "!protection — включить или выключить защиту от обхода заявок. "
-            "После команды бот попросит ответить true или false.\n"
-            "!clear — очистить личные сообщения от бота, кроме журнала нарушений.\n"
+            "!protection — включить или выключить защиту от обхода заявок; ответить true/false.\n"
+            "!message — отправить сообщение в указанный канал; далее бот запросит ID канала и текст.\n"
+            "!clear — очистить личные сообщения от бота, кроме журнала нарушений (только в ЛС).\n"
             "!help — показать этот список команд."
         )
     elif content == "!clear":
-        deleted = await _clear_owner_bot_dms(message.channel)
-        await reply(
-            f"История личных сообщений от бота очищена. Журнал нарушений сохранён. "
-            f"Удалено сообщений: {deleted}.\n"
-            "Это подтверждение и команда будут удалены через 60 секунд."
-        )
+        if is_guild_command:
+            await reply("Команда !clear доступна только в личных сообщениях с ботом.")
+        else:
+            deleted = await _clear_owner_bot_dms(message.channel)
+            await reply(
+                f"История личных сообщений от бота очищена. Журнал нарушений сохранён. "
+                f"Удалено сообщений: {deleted}."
+            )
     elif content == "!protection":
         async with _owner_protection_prompt_lock:
-            prompt = await reply(
+            answer = await ask(
                 "Включить защиту от выдачи ролей в обход одобренной заявки для твоего аккаунта? "
                 "Ответь true или false в течение 60 секунд."
             )
-
-            def check(reply_message: discord.Message):
-                return (
-                    reply_message.author.id == OWNER_ID
-                    and reply_message.channel.id == message.channel.id
-                    and not reply_message.author.bot
-                )
-
-            try:
-                answer = await bot.wait_for("message", check=check, timeout=60)
-                related.append(answer)
-            except asyncio.TimeoutError:
-                await reply("Время ожидания истекло. Запусти !protection ещё раз.")
-            else:
+            if answer is not None:
                 value = answer.content.strip().lower()
                 if value not in ("true", "false"):
                     await reply("Нужно написать только true или false. Запусти !protection ещё раз.")
                 else:
                     enabled = value == "true"
                     set_owner_protection_enabled(enabled)
-                    if enabled:
-                        result = (
-                            "Защита включена для твоего аккаунта. "
-                            "При выдаче контролируемых ролей без одобренной заявки они будут сниматься."
-                        )
-                    else:
-                        result = "Защита выключена для твоего аккаунта. Для тебя снова действует исключение."
+                    result = (
+                        "Защита включена для твоего аккаунта."
+                        if enabled else
+                        "Защита выключена для твоего аккаунта. Для тебя снова действует исключение."
+                    )
                     await reply(result)
+    elif content == "!message":
+        channel_answer = await ask("**Этап 2/3.** Отправь ID канала, в который нужно отправить сообщение.")
+        if channel_answer is not None:
+            raw_channel_id = channel_answer.content.strip()
+            if not raw_channel_id.isdigit():
+                await reply("ID канала должен состоять только из цифр. Сообщение не отправлено.")
+            else:
+                target_channel = bot.get_channel(int(raw_channel_id))
+                if target_channel is None:
+                    try:
+                        target_channel = await bot.fetch_channel(int(raw_channel_id))
+                    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                        target_channel = None
+
+                if target_channel is None or not hasattr(target_channel, "send"):
+                    await reply("Не удалось найти доступный для отправки канал. Сообщение не отправлено.")
+                else:
+                    text_answer = await ask(
+                        "**Этап 3/3.** Напиши текст сообщения в течение 60 секунд. "
+                        "Если отправишь `stop`, сообщение не будет отправлено."
+                    )
+                    if text_answer is not None:
+                        outgoing_text = text_answer.content.strip()
+                        if outgoing_text.lower() == "stop":
+                            await reply("Отправка отменена.")
+                        elif not outgoing_text:
+                            await reply("Пустое сообщение не отправлено.")
+                        else:
+                            try:
+                                await target_channel.send(outgoing_text)
+                                await reply("Сообщение успешно отправлено.")
+                            except (discord.Forbidden, discord.HTTPException):
+                                await reply("Не удалось отправить сообщение: проверь права бота в целевом канале.")
     else:
         await reply("Неизвестная команда. Напиши !help, чтобы посмотреть список команд.")
 
-    _schedule_command_cleanup(*related)
+    _schedule_command_cleanup(related, cleanup_delay)
 
 
 @bot.event
