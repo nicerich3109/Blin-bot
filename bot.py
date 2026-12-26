@@ -74,72 +74,114 @@ class BlinBot(commands.Bot):
 bot = BlinBot(command_prefix="!", intents=intents)
 
 
+# Сообщения, связанные с личной командой, удаляются через минуту.
+COMMAND_CLEANUP_DELAY = 60
+
+
+def _schedule_command_cleanup(*messages):
+    async def cleanup():
+        await asyncio.sleep(COMMAND_CLEANUP_DELAY)
+        for item in messages:
+            if item is None:
+                continue
+            try:
+                await item.delete()
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                pass
+
+    asyncio.create_task(cleanup())
+
+
+async def _clear_owner_bot_dms(channel):
+    """Удаляет историю сообщений бота в ЛС владельца, кроме журнала нарушений."""
+    from recruit_guard import is_owner_incident_message
+
+    deleted = 0
+    async for item in channel.history(limit=None):
+        if item.author.id != (bot.user.id if bot.user else 0):
+            continue
+        if is_owner_incident_message(item.id):
+            continue
+        try:
+            await item.delete()
+            deleted += 1
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            continue
+    return deleted
+
+
 @bot.listen("on_message")
 async def owner_text_commands(message: discord.Message):
-    """Личные текстовые команды владельца; для остальных пользователей они недоступны."""
+    """Личные текстовые команды доступны только владельцу."""
     if message.author.bot or message.author.id != OWNER_ID:
+        return
+    if not isinstance(message.channel, discord.DMChannel):
         return
 
     content = message.content.strip().lower()
-
-    if content == "!help":
-        await message.reply(
-            "**Личные команды Blin**\n"
-            "!protection — включить или выключить защиту от обхода заявок для своего аккаунта. "
-            "После команды бот попросит ответить true или false.\n"
-            "!help — показать этот список команд.",
-            mention_author=False,
-        )
+    if not content.startswith("!"):
         return
 
-    if content == "!protection":
+    related = [message]
+
+    async def reply(text):
+        response = await message.reply(text, mention_author=False)
+        related.append(response)
+        return response
+
+    if content == "!help":
+        await reply(
+            "**Личные команды Blin**\n"
+            "!protection — включить или выключить защиту от обхода заявок. "
+            "После команды бот попросит ответить true или false.\n"
+            "!clear — очистить личные сообщения от бота, кроме журнала нарушений.\n"
+            "!help — показать этот список команд."
+        )
+    elif content == "!clear":
+        deleted = await _clear_owner_bot_dms(message.channel)
+        await reply(
+            f"История личных сообщений от бота очищена. Журнал нарушений сохранён. "
+            f"Удалено сообщений: {deleted}.\n"
+            "Это подтверждение и команда будут удалены через 60 секунд."
+        )
+    elif content == "!protection":
         async with _owner_protection_prompt_lock:
-            await message.reply(
+            prompt = await reply(
                 "Включить защиту от выдачи ролей в обход одобренной заявки для твоего аккаунта? "
-                "Ответь true или false в течение 60 секунд.",
-                mention_author=False,
+                "Ответь true или false в течение 60 секунд."
             )
 
-            def check(reply: discord.Message):
+            def check(reply_message: discord.Message):
                 return (
-                    reply.author.id == OWNER_ID
-                    and reply.channel.id == message.channel.id
-                    and not reply.author.bot
+                    reply_message.author.id == OWNER_ID
+                    and reply_message.channel.id == message.channel.id
+                    and not reply_message.author.bot
                 )
 
             try:
                 answer = await bot.wait_for("message", check=check, timeout=60)
+                related.append(answer)
             except asyncio.TimeoutError:
-                await message.channel.send("Время ожидания истекло. Запусти !protection ещё раз.")
-                return
-
-            value = answer.content.strip().lower()
-            if value not in ("true", "false"):
-                await message.channel.send(
-                    "Нужно написать только true или false. Запусти !protection ещё раз."
-                )
-                return
-
-            enabled = value == "true"
-            set_owner_protection_enabled(enabled)
-            if enabled:
-                result = (
-                    "Защита включена для твоего аккаунта. "
-                    "При выдаче контролируемых ролей без одобренной заявки они будут сниматься."
-                )
+                await reply("Время ожидания истекло. Запусти !protection ещё раз.")
             else:
-                result = (
-                    "Защита выключена для твоего аккаунта. "
-                    "Для тебя снова действует исключение."
-                )
-            await answer.reply(result, mention_author=False)
-        return
+                value = answer.content.strip().lower()
+                if value not in ("true", "false"):
+                    await reply("Нужно написать только true или false. Запусти !protection ещё раз.")
+                else:
+                    enabled = value == "true"
+                    set_owner_protection_enabled(enabled)
+                    if enabled:
+                        result = (
+                            "Защита включена для твоего аккаунта. "
+                            "При выдаче контролируемых ролей без одобренной заявки они будут сниматься."
+                        )
+                    else:
+                        result = "Защита выключена для твоего аккаунта. Для тебя снова действует исключение."
+                    await reply(result)
+    else:
+        await reply("Неизвестная команда. Напиши !help, чтобы посмотреть список команд.")
 
-    if content.startswith("!protection "):
-        await message.reply(
-            "Используй !protection без параметров, затем ответь true или false.",
-            mention_author=False,
-        )
+    _schedule_command_cleanup(*related)
 
 
 @bot.event
