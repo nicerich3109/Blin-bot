@@ -65,6 +65,10 @@ def get_owner_protection_enabled():
     """Возвращает, включена ли защита от обхода заявок для владельца."""
     return bool(_state.get("owner_protection_enabled", False))
 
+def is_owner_incident_message(message_id):
+    """Не позволяет команде !clear удалить закреплённый журнал нарушений владельца."""
+    return str(_state.get("owner_dm_message_id") or "") == str(message_id)
+
 
 def set_owner_protection_enabled(enabled):
     """Сохраняет персональное состояние защиты владельца."""
