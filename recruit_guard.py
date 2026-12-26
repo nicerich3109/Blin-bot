@@ -61,6 +61,17 @@ def _save_guard_state():
         logger.exception("Не удалось сохранить журнал нарушений рекрутинга")
 
 
+def get_owner_protection_enabled():
+    """Возвращает, включена ли защита от обхода заявок для владельца."""
+    return bool(_state.get("owner_protection_enabled", False))
+
+
+def set_owner_protection_enabled(enabled):
+    """Сохраняет персональное состояние защиты владельца."""
+    _state["owner_protection_enabled"] = bool(enabled)
+    _save_guard_state()
+
+
 def _role_ids_from_audit(diff_value):
     result = set()
     for item in diff_value or []:
@@ -94,6 +105,7 @@ def _guard_state():
     _state.setdefault("by_actor", {})
     _state.setdefault("recent", [])
     _state.setdefault("owner_dm_message_id", None)
+    _state.setdefault("owner_protection_enabled", False)
     return _state
 
 
@@ -185,10 +197,13 @@ async def handle_role_audit_entry(bot, entry):
         except (discord.NotFound, discord.Forbidden, discord.HTTPException):
             return
 
-    # Администраторы сервера и владелец не подпадают под эту защиту.
-    if actor.id == OWNER_ID or actor.guild_permissions.administrator:
+    # Владелец может отдельно включить для себя защиту командой !protection.
+    if actor.id == OWNER_ID:
+        if not get_owner_protection_enabled():
+            return
+    elif actor.guild_permissions.administrator:
         return
-    if any(role.id == SERVER_ADMIN_ROLE_ID for role in actor.roles):
+    if actor.id != OWNER_ID and any(role.id == SERVER_ADMIN_ROLE_ID for role in actor.roles):
         return
 
     before_roles = _role_ids_from_audit(
