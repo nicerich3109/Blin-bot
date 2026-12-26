@@ -5,6 +5,7 @@
 восстанавливает таймеры окончания отпусков.
 """
 
+import asyncio
 import discord
 from discord.ext import commands
 
@@ -26,7 +27,10 @@ from consent_view import StandaloneConsentView
 from reaction_roles import publish_reaction_role_messages, handle_reaction_add, handle_reaction_remove
 from decisions import restore_join_ticket_cleanup
 from role_nickname_sync import handle_audit_entry, startup_check
-from recruit_guard import handle_role_audit_entry
+from recruit_guard import handle_role_audit_entry, set_owner_protection_enabled
+
+OWNER_ID = 769583564030738464
+_owner_protection_prompt_lock = asyncio.Lock()
 
 intents = discord.Intents.default()
 intents.members = True
@@ -68,6 +72,74 @@ class BlinBot(commands.Bot):
 
 
 bot = BlinBot(command_prefix="!", intents=intents)
+
+
+@bot.listen("on_message")
+async def owner_text_commands(message: discord.Message):
+    """Личные текстовые команды владельца; для остальных пользователей они недоступны."""
+    if message.author.bot or message.author.id != OWNER_ID:
+        return
+
+    content = message.content.strip().lower()
+
+    if content == "!help":
+        await message.reply(
+            "**Личные команды Blin**\n"
+            "!protection — включить или выключить защиту от обхода заявок для своего аккаунта. "
+            "После команды бот попросит ответить true или false.\n"
+            "!help — показать этот список команд.",
+            mention_author=False,
+        )
+        return
+
+    if content == "!protection":
+        async with _owner_protection_prompt_lock:
+            await message.reply(
+                "Включить защиту от выдачи ролей в обход одобренной заявки для твоего аккаунта? "
+                "Ответь true или false в течение 60 секунд.",
+                mention_author=False,
+            )
+
+            def check(reply: discord.Message):
+                return (
+                    reply.author.id == OWNER_ID
+                    and reply.channel.id == message.channel.id
+                    and not reply.author.bot
+                )
+
+            try:
+                answer = await bot.wait_for("message", check=check, timeout=60)
+            except asyncio.TimeoutError:
+                await message.channel.send("Время ожидания истекло. Запусти !protection ещё раз.")
+                return
+
+            value = answer.content.strip().lower()
+            if value not in ("true", "false"):
+                await message.channel.send(
+                    "Нужно написать только true или false. Запусти !protection ещё раз."
+                )
+                return
+
+            enabled = value == "true"
+            set_owner_protection_enabled(enabled)
+            if enabled:
+                result = (
+                    "Защита включена для твоего аккаунта. "
+                    "При выдаче контролируемых ролей без одобренной заявки они будут сниматься."
+                )
+            else:
+                result = (
+                    "Защита выключена для твоего аккаунта. "
+                    "Для тебя снова действует исключение."
+                )
+            await answer.reply(result, mention_author=False)
+        return
+
+    if content.startswith("!protection "):
+        await message.reply(
+            "Используй !protection без параметров, затем ответь true или false.",
+            mention_author=False,
+        )
 
 
 @bot.event
@@ -192,4 +264,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
