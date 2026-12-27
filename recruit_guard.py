@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import discord
 import storage
@@ -113,6 +114,7 @@ def _guard_state():
     _state.setdefault("by_actor", {})
     _state.setdefault("recent", [])
     _state.setdefault("owner_dm_message_id", None)
+    _state.setdefault("owner_notification_message_id", None)
     _state.setdefault("owner_protection_enabled", False)
     return _state
 
@@ -145,6 +147,7 @@ def _format_owner_report(state):
 
 
 async def _update_owner_message(bot, state):
+    """Обновляет единое личное сообщение со статистикой и последними нарушениями."""
     async with _owner_message_lock:
         try:
             owner = bot.get_user(OWNER_ID) or await bot.fetch_user(OWNER_ID)
@@ -164,6 +167,35 @@ async def _update_owner_message(bot, state):
             _save_guard_state()
         except discord.HTTPException:
             logger.exception("Не удалось обновить личный журнал нарушений владельца")
+
+
+async def _replace_owner_notification(bot, state, incident):
+    """Удаляет предыдущее краткое уведомление и отправляет уведомление о новом инциденте."""
+    async with _owner_message_lock:
+        try:
+            owner = bot.get_user(OWNER_ID) or await bot.fetch_user(OWNER_ID)
+            dm = await owner.create_dm()
+
+            old_message_id = state.get("owner_notification_message_id")
+            if old_message_id:
+                try:
+                    old_message = await dm.fetch_message(int(old_message_id))
+                    await old_message.delete()
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    pass
+
+            content = (
+                "🚨 **Зафиксировано новое нарушение правил рекрутинга.**\n"
+                f"Время: {incident.get('time', 'неизвестно')}\n"
+                f"Нарушитель: {incident.get('actor_name')} (ID {incident.get('actor_id')})\n"
+                f"Получатель: {incident.get('target_name')} (ID {incident.get('target_id')})\n"
+                f"Снятые роли: {incident.get('role_name')} (ID {incident.get('role_id')})"
+            )
+            message = await dm.send(content)
+            state["owner_notification_message_id"] = message.id
+            _save_guard_state()
+        except discord.HTTPException:
+            logger.exception("Не удалось отправить владельцу уведомление о новом нарушении")
 
 
 async def _warn_initiator(actor):
@@ -282,6 +314,9 @@ async def handle_role_audit_entry(bot, entry):
             return
 
         created_at = getattr(entry, "created_at", None) or datetime.now(timezone.utc)
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        moscow_time = created_at.astimezone(ZoneInfo("Europe/Moscow"))
         state = _guard_state()
         state["total"] = int(state.get("total", 0)) + 1
         counts = state.setdefault("by_actor", {})
@@ -289,7 +324,7 @@ async def handle_role_audit_entry(bot, entry):
 
         # Одна выдача ролей в одном действии аудита считается одним нарушением.
         state.setdefault("recent", []).append({
-            "time": created_at.strftime("%d.%m.%Y %H:%M:%S UTC"),
+            "time": moscow_time.strftime("%d.%m.%Y %H:%M:%S"),
             "actor_id": actor.id,
             "actor_name": f"{actor} / {actor.display_name}",
             "static": _static_for_user(actor.id),
@@ -302,6 +337,7 @@ async def handle_role_audit_entry(bot, entry):
         _save_guard_state()
 
     await _warn_initiator(actor)
+    await _replace_owner_notification(bot, state, state["recent"][-1])
     await _update_owner_message(bot, state)
     logger.warning(
         "Обход рекрутинга: инициатор=%s, получатель=%s, роли=%s",
