@@ -323,7 +323,7 @@ async def handle_role_audit_entry(bot, entry):
         counts[str(actor.id)] = int(counts.get(str(actor.id), 0)) + 1
 
         # Одна выдача ролей в одном действии аудита считается одним нарушением.
-        state.setdefault("recent", []).append({
+        incident = {
             "time": moscow_time.strftime("%d.%m.%Y %H:%M:%S"),
             "actor_id": actor.id,
             "actor_name": f"{actor} / {actor.display_name}",
@@ -332,12 +332,13 @@ async def handle_role_audit_entry(bot, entry):
             "target_name": target.display_name,
             "role_id": ", ".join(str(role.id) for role in roles),
             "role_name": ", ".join(role.name for role in roles),
-        })
+        }
+        state.setdefault("recent", []).append(incident)
         state["recent"] = state.get("recent", [])[-100:]
         _save_guard_state()
 
     await _warn_initiator(actor)
-    await _replace_owner_notification(bot, state, state["recent"][-1])
+    await _replace_owner_notification(bot, state, incident)
     await _update_owner_message(bot, state)
     logger.warning(
         "Обход рекрутинга: инициатор=%s, получатель=%s, роли=%s",
