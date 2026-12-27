@@ -12,6 +12,10 @@ from logger_setup import logger
 GUILD_ID = 1372267300366979223
 OWNER_ID = 769583564030738464
 SERVER_ADMIN_ROLE_ID = 1372267300366971093
+EXEMPT_ROLE_IDS = {
+    1525248468405453031,  # Dep. Owner ST
+    1372267300408791091,  # Dep. Owner CM
+}
 WARNING_COOLDOWN_SECONDS = 15
 MAX_RECENT_INCIDENTS = 5
 
@@ -200,6 +204,10 @@ async def handle_role_audit_entry(bot, entry):
             actor = await entry.guild.fetch_member(int(actor_id))
         except (discord.NotFound, discord.Forbidden, discord.HTTPException):
             return
+
+    # Dep. Owner ST и Dep. Owner CM полностью исключены из проверки.
+    if any(role.id in EXEMPT_ROLE_IDS for role in actor.roles):
+        return
 
     # Владелец может отдельно включить для себя защиту командой !protection.
     if actor.id == OWNER_ID:
