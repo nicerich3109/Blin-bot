@@ -175,12 +175,19 @@ async def run_sync(bot):
                     role_issues.append(f"• {member.mention} — Majestic: {rank}; отсутствует Discord-роль {mapping[1]}")
 
         if prefix and login:
-            expected = f"{prefix} | ST | {login}"
             current = member.nick or member.name
+            parts = [part.strip() for part in current.split("|")]
+            valid = (
+                len(parts) >= 3
+                and parts[0] == prefix
+                and parts[1].upper() == "ST"
+                and parts[2] == login
+            )
+            expected = f"{prefix} | ST | {login}"
             if len(expected) > 32:
                 nick_issues.append(f"• {member.mention} — ожидаемый ник длиннее 32 символов: {expected}")
-            elif current != expected:
-                nick_issues.append(f"• {member.mention} — сейчас: {current}; ожидается: {expected}")
+            elif not valid:
+                nick_issues.append(f"• {member.mention} — сейчас: {current}; ожидаемое начало: {expected}")
 
     lines = [
         "**Majestic Sync — State**",
