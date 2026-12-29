@@ -25,9 +25,10 @@ RANK_ROLES = {
     "Recrut": (1525147233228685353, "Recrut"),
     "High": (1525147163313573928, "High"),
     "Chief Recrut": (1525147059672580187, "Chief Rec"),
+    "Dep Chief Recrut": (1565437783798055074, "Dep Chief Rec"),
     "Dep.Owner": (1525248468405453031, "Dep.Own"),
 }
-UNMAPPED_RANKS = {"Carkeeper", "Dep Chief Recrut", "Owner", "Owner Mommy"}
+UNMAPPED_RANKS = {"Carkeeper", "Owner", "Owner Mommy"}
 
 def _load():
     try:
