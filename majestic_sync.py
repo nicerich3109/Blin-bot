@@ -184,6 +184,8 @@ async def run_sync(bot):
 
         rank = str(item.get("rankName") or "").strip()
         login = str(item.get("login") or "").strip()
+        # В Discord используем только имя из игрового логина, без фамилии.
+        game_name = re.split(r"[\\s_]+", login, maxsplit=1)[0].strip()
         matched_member_ids.add(member.id)
 
         if rank == "Carkeeper":
@@ -225,15 +227,15 @@ async def run_sync(bot):
             except (discord.Forbidden, discord.HTTPException) as exc:
                 role_issues.append(f"• {member.mention} — ошибка изменения ролей: {type(exc).__name__}: {exc}")
 
-        if prefix and login:
-            expected = f"{prefix} | ST | {login}"
+        if prefix and game_name:
+            expected = f"{prefix} | ST | {game_name}"
             current = member.nick or member.name
             parts = [part.strip() for part in current.split("|")]
             valid_format = (
                 len(parts) in (3, 4)
                 and parts[0] == prefix
                 and parts[1].upper() == "ST"
-                and parts[2] == login
+                and parts[2] == game_name
                 and (len(parts) == 3 or bool(parts[3]))
             )
             if len(expected) > 32:
