@@ -170,7 +170,9 @@ async def owner_text_commands(message: discord.Message):
             else:
                 await majestic_sync.set_enabled(value == "true")
                 if value == "true":
-                    await reply("Majestic Sync включена. Первая проверка начнётся в ближайшем цикле; далее — раз в 6 часов. Отчёт придёт в ЛС.")
+                    await reply("Majestic Sync включена. Запускаю первую проверку сейчас; далее — раз в 6 часов. Отчёт придёт в ЛС.")
+                    result = await majestic_sync.run_sync(bot)
+                    await reply(result)
                 else:
                     await reply("Majestic Sync выключена. Автоматические проверки остановлены.")
     elif content == "!sync_add":
