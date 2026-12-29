@@ -227,9 +227,18 @@ async def run_sync(bot):
 
         if prefix and login:
             expected = f"{prefix} | ST | {login}"
+            current = member.nick or member.name
+            parts = [part.strip() for part in current.split("|")]
+            valid_format = (
+                len(parts) in (3, 4)
+                and parts[0] == prefix
+                and parts[1].upper() == "ST"
+                and parts[2] == login
+                and (len(parts) == 3 or bool(parts[3]))
+            )
             if len(expected) > 32:
                 nick_issues.append(f"• {member.mention} — ник длиннее лимита Discord (32): {expected}")
-            elif member.nick != expected:
+            elif not valid_format:
                 try:
                     await member.edit(nick=expected, reason="Majestic Sync: синхронизация игрового имени и ранга")
                     nick_changes.append(f"• {member.mention} — ник установлен: {expected}")
