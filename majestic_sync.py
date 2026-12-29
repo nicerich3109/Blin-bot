@@ -6,11 +6,6 @@ import os
 import re
 from datetime import datetime, timezone
 
-from dotenv import load_dotenv
-
-# Загружаем .env из папки проекта, независимо от рабочей директории хостинга.
-load_dotenv(dotenv_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
-
 import aiohttp
 import discord
 from logger_setup import logger
@@ -114,9 +109,14 @@ def _prefix(member):
     return next((name for rid, name in priority if rid in ids), None)
 
 async def fetch_api():
-    cookie = os.getenv("MAJESTIC_COOKIE", "").strip()
+    cookie_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cookie.txt")
+    try:
+        with open(cookie_path, "r", encoding="utf-8-sig") as cookie_file:
+            cookie = cookie_file.read().strip()
+    except FileNotFoundError:
+        raise RuntimeError("не найден cookie.txt рядом с файлами бота") from None
     if not cookie:
-        raise RuntimeError("не задана переменная окружения MAJESTIC_COOKIE")
+        raise RuntimeError("файл cookie.txt пустой — вставьте в него Cookie из браузера")
     headers = {"Cookie": cookie, "User-Agent": "Mozilla/5.0", "Accept": "*/*",
                "Referer": "https://id.majestic-rp.ru/"}
     async with aiohttp.ClientSession(headers=headers, timeout=aiohttp.ClientTimeout(total=30)) as session:
