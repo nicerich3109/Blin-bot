@@ -181,7 +181,7 @@ async def owner_text_commands(message: discord.Message):
             pairs = []
             errors = []
             for line_number, line in enumerate(answer.content.splitlines(), 1):
-                match = __import__("re").search(r"<@!?(\\d+)>\\s+#?(\\d+)", line.strip())
+                match = __import__("re").search(r"<@!?(\d+)>\s+#?(\d+)", line.strip())
                 if not match:
                     errors.append(f"строка {line_number}: неверный формат")
                     continue
