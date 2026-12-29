@@ -6,6 +6,11 @@ import os
 import re
 from datetime import datetime, timezone
 
+from dotenv import load_dotenv
+
+# Загружаем .env из папки проекта, независимо от рабочей директории хостинга.
+load_dotenv(dotenv_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+
 import aiohttp
 import discord
 from logger_setup import logger
