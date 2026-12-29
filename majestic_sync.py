@@ -131,6 +131,8 @@ async def run_sync(bot):
     guild = bot.get_guild(GUILD_ID)
     if guild is None:
         return "Не найден рабочий Discord-сервер."
+    _state["last_attempt"] = datetime.now(timezone.utc).isoformat()
+    await save()
     try:
         items, total = await fetch_api()
         members = {m.id: m async for m in guild.fetch_members(limit=None)}
@@ -220,7 +222,7 @@ async def background_loop(bot):
     await bot.wait_until_ready()
     while not bot.is_closed():
         if enabled():
-            last = _state.get("last_success")
+            last = _state.get("last_attempt")
             due = True
             if last:
                 try:
