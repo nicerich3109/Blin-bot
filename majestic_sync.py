@@ -109,12 +109,23 @@ def _prefix(member):
     return next((name for rid, name in priority if rid in ids), None)
 
 async def fetch_api():
-    cookie_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cookie.txt")
-    try:
-        with open(cookie_path, "r", encoding="utf-8-sig") as cookie_file:
-            cookie = cookie_file.read().strip()
-    except FileNotFoundError:
-        raise RuntimeError("не найден cookie.txt рядом с файлами бота") from None
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    cookie_paths = [
+        os.path.join(base_dir, "cookie.txt"),
+        os.path.join(base_dir, "data", "cookie.txt"),
+        "/app/cookie.txt",
+        "/app/data/cookie.txt",
+    ]
+    cookie = ""
+    for cookie_path in dict.fromkeys(cookie_paths):
+        if os.path.isfile(cookie_path):
+            with open(cookie_path, "r", encoding="utf-8-sig") as cookie_file:
+                cookie = cookie_file.read().strip()
+            if cookie:
+                break
+    if not cookie:
+        checked = ", ".join(dict.fromkeys(cookie_paths))
+        raise RuntimeError(f"cookie.txt не найден или пустой. Проверены пути: {checked}")
     if not cookie:
         raise RuntimeError("файл cookie.txt пустой — вставьте в него Cookie из браузера")
     headers = {"Cookie": cookie, "User-Agent": "Mozilla/5.0", "Accept": "*/*",
