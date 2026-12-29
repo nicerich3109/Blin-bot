@@ -214,8 +214,17 @@ async def background_loop(bot):
     await bot.wait_until_ready()
     while not bot.is_closed():
         if enabled():
-            try:
-                logger.info("Majestic Sync: %s", await run_sync(bot))
-            except Exception:
-                logger.exception("Ошибка фоновой проверки Majestic Sync")
-        await asyncio.sleep(INTERVAL_SECONDS)
+            last = _state.get("last_success")
+            due = True
+            if last:
+                try:
+                    elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(last)).total_seconds()
+                    due = elapsed >= INTERVAL_SECONDS
+                except (TypeError, ValueError):
+                    due = True
+            if due:
+                try:
+                    logger.info("Majestic Sync: %s", await run_sync(bot))
+                except Exception:
+                    logger.exception("Ошибка фоновой проверки Majestic Sync")
+        await asyncio.sleep(60)
