@@ -236,28 +236,33 @@ async def run_sync(bot):
                 except (discord.Forbidden, discord.HTTPException) as exc:
                     nick_issues.append(f"• {member.mention} — не удалось изменить ник: {type(exc).__name__}: {exc}")
 
-    for member in members.values():
-        if member.bot or member.id in matched_member_ids or member.id in protected_member_ids:
-            continue
-        held_roles = [role for role in member.roles if role.id in managed_role_ids]
-        if not held_roles:
-            continue
-        removable = [role for role in held_roles if bot_top is not None and role < bot_top]
-        blocked = [role for role in held_roles if role not in removable]
-        try:
-            if removable:
-                await member.remove_roles(*removable, reason="Majestic Sync: нет подтверждённой связи с актуальным составом State")
-                cleaned_members.append(f"• {member.mention} — сняты роли: " + ", ".join(r.name for r in removable))
-            if blocked:
-                role_issues.append(f"• {member.mention} — не удалось снять роли выше/на уровне бота: " + ", ".join(r.name for r in blocked))
-            if removable and not blocked:
-                try:
-                    await member.edit(nick=member.name, reason="Majestic Sync: участник не найден в актуальном составе State")
-                    nick_changes.append(f"• {member.mention} — ник сброшен до Discord username: {member.name}")
-                except (discord.Forbidden, discord.HTTPException) as exc:
-                    nick_issues.append(f"• {member.mention} — не удалось сбросить ник: {type(exc).__name__}: {exc}")
-        except (discord.Forbidden, discord.HTTPException) as exc:
-            role_issues.append(f"• {member.mention} — не удалось снять роли: {type(exc).__name__}: {exc}")
+    api_complete = bool(items) and (total is None or int(total) <= len(items))
+    if api_complete:
+        for member in members.values():
+            if member.bot or member.id in matched_member_ids or member.id in protected_member_ids:
+                continue
+            held_roles = [role for role in member.roles if role.id in managed_role_ids]
+            if not held_roles:
+                continue
+            removable = [role for role in held_roles if bot_top is not None and role < bot_top]
+            blocked = [role for role in held_roles if role not in removable]
+            try:
+                if removable:
+                    await member.remove_roles(*removable, reason="Majestic Sync: нет подтверждённой связи с актуальным составом State")
+                    cleaned_members.append(f"• {member.mention} — сняты роли: " + ", ".join(r.name for r in removable))
+                if blocked:
+                    role_issues.append(f"• {member.mention} — не удалось снять роли выше/на уровне бота: " + ", ".join(r.name for r in blocked))
+                if removable and not blocked:
+                    try:
+                        await member.edit(nick=member.name, reason="Majestic Sync: участник не найден в актуальном составе State")
+                        nick_changes.append(f"• {member.mention} — ник сброшен до Discord username: {member.name}")
+                    except (discord.Forbidden, discord.HTTPException) as exc:
+                        nick_issues.append(f"• {member.mention} — не удалось сбросить ник: {type(exc).__name__}: {exc}")
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                role_issues.append(f"• {member.mention} — не удалось снять роли: {type(exc).__name__}: {exc}")
+    else:
+        skipped.append("Очистка участников без связи пропущена: API вернул пустой или неполный список, чтобы случайно не снять роли со всех.")
+
 
     lines = [
         "**Majestic Sync — State**",
