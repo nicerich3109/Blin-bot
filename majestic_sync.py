@@ -163,7 +163,11 @@ async def run_sync(bot):
 
     links = _links()
     role_issues, nick_issues, unmatched, skipped = [], [], [], []
+    role_changes, nick_changes, cleaned_members = [], [], []
     bot_top = guild.me.top_role if guild.me else None
+    managed_role_ids = {role_id for role_id, _ in RANK_ROLES.values()}
+    matched_member_ids = set()
+    protected_member_ids = set()
 
     for item in items:
         static = _digits(item.get("id"))
@@ -177,41 +181,83 @@ async def run_sync(bot):
         if member is None:
             unmatched.append(f"• Статик #{static} — Discord ID {uid}: участник не найден")
             continue
+
         rank = str(item.get("rankName") or "").strip()
         login = str(item.get("login") or "").strip()
+        matched_member_ids.add(member.id)
 
         if rank == "Carkeeper":
-            skipped.append(f"• {member.mention} — Carkeeper: Discord-роль не проверяется и не меняется")
+            protected_member_ids.add(member.id)
+            skipped.append(f"• {member.mention} — Carkeeper: Discord-роли оставлены без изменений")
             prefix = _prefix(member)
         elif rank in UNMAPPED_RANKS:
-            skipped.append(f"• {member.mention} — ранг {rank}: нет прямого соответствия роли")
+            protected_member_ids.add(member.id)
+            skipped.append(f"• {member.mention} — ранг {rank}: роли оставлены без изменений")
             prefix = _prefix(member)
         else:
             mapping = RANK_ROLES.get(rank)
-            prefix = mapping[1] if mapping else _prefix(member)
-            if mapping:
-                role = guild.get_role(mapping[0])
-                if role is None:
-                    role_issues.append(f"• {member.mention} — роль {mapping[1]} не найдена")
-                elif bot_top is not None and role >= bot_top:
-                    skipped.append(f"• {member.mention} — роль {mapping[1]} выше/на уровне роли бота")
-                elif role not in member.roles:
-                    role_issues.append(f"• {member.mention} — Majestic: {rank}; отсутствует Discord-роль {mapping[1]}")
+            if not mapping:
+                skipped.append(f"• {member.mention} — неизвестный ранг {rank}: изменения не выполнены")
+                protected_member_ids.add(member.id)
+                continue
+            target_role_id, prefix = mapping
+            target_role = guild.get_role(target_role_id)
+            if target_role is None:
+                role_issues.append(f"• {member.mention} — роль {prefix} не найдена на сервере")
+                protected_member_ids.add(member.id)
+                continue
+            if bot_top is None or target_role >= bot_top:
+                role_issues.append(f"• {member.mention} — роль {prefix} выше/на уровне роли бота; роли не изменены")
+                protected_member_ids.add(member.id)
+                continue
+            current_managed = [role for role in member.roles if role.id in managed_role_ids]
+            roles_to_remove = [role for role in current_managed if role.id != target_role_id and role < bot_top]
+            blocked_roles = [role for role in current_managed if role.id != target_role_id and role >= bot_top]
+            if blocked_roles:
+                role_issues.append(f"• {member.mention} — не удалось управлять ролями: " + ", ".join(role.name for role in blocked_roles))
+            try:
+                if roles_to_remove:
+                    await member.remove_roles(*roles_to_remove, reason="Majestic Sync: ранг не совпадает с Majestic")
+                    role_changes.append(f"• {member.mention} — сняты лишние роли: " + ", ".join(r.name for r in roles_to_remove))
+                if target_role not in member.roles:
+                    await member.add_roles(target_role, reason="Majestic Sync: назначение роли по рангу Majestic")
+                    role_changes.append(f"• {member.mention} — выдана роль {target_role.name}")
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                role_issues.append(f"• {member.mention} — ошибка изменения ролей: {type(exc).__name__}: {exc}")
 
         if prefix and login:
-            current = member.nick or member.name
-            parts = [part.strip() for part in current.split("|")]
-            valid = (
-                len(parts) >= 3
-                and parts[0] == prefix
-                and parts[1].upper() == "ST"
-                and parts[2] == login
-            )
             expected = f"{prefix} | ST | {login}"
             if len(expected) > 32:
-                nick_issues.append(f"• {member.mention} — ожидаемый ник длиннее 32 символов: {expected}")
-            elif not valid:
-                nick_issues.append(f"• {member.mention} — сейчас: {current}; ожидаемое начало: {expected}")
+                nick_issues.append(f"• {member.mention} — ник длиннее лимита Discord (32): {expected}")
+            elif member.nick != expected:
+                try:
+                    await member.edit(nick=expected, reason="Majestic Sync: синхронизация игрового имени и ранга")
+                    nick_changes.append(f"• {member.mention} — ник установлен: {expected}")
+                except (discord.Forbidden, discord.HTTPException) as exc:
+                    nick_issues.append(f"• {member.mention} — не удалось изменить ник: {type(exc).__name__}: {exc}")
+
+    for member in members.values():
+        if member.bot or member.id in matched_member_ids or member.id in protected_member_ids:
+            continue
+        held_roles = [role for role in member.roles if role.id in managed_role_ids]
+        if not held_roles:
+            continue
+        removable = [role for role in held_roles if bot_top is not None and role < bot_top]
+        blocked = [role for role in held_roles if role not in removable]
+        try:
+            if removable:
+                await member.remove_roles(*removable, reason="Majestic Sync: нет подтверждённой связи с актуальным составом State")
+                cleaned_members.append(f"• {member.mention} — сняты роли: " + ", ".join(r.name for r in removable))
+            if blocked:
+                role_issues.append(f"• {member.mention} — не удалось снять роли выше/на уровне бота: " + ", ".join(r.name for r in blocked))
+            if removable and not blocked:
+                try:
+                    await member.edit(nick=member.name, reason="Majestic Sync: участник не найден в актуальном составе State")
+                    nick_changes.append(f"• {member.mention} — ник сброшен до Discord username: {member.name}")
+                except (discord.Forbidden, discord.HTTPException) as exc:
+                    nick_issues.append(f"• {member.mention} — не удалось сбросить ник: {type(exc).__name__}: {exc}")
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            role_issues.append(f"• {member.mention} — не удалось снять роли: {type(exc).__name__}: {exc}")
 
     lines = [
         "**Majestic Sync — State**",
@@ -220,6 +266,9 @@ async def run_sync(bot):
         f"**Несовпадения ролей: {len(role_issues)}**", *(role_issues or ["Нет."]),
         f"**Несовпадения ников: {len(nick_issues)}**", *(nick_issues or ["Нет."]),
         f"**Без связи с Discord: {len(unmatched)}**", *(unmatched or ["Нет."]),
+        f"**Изменения ролей: {len(role_changes)}**", *(role_changes or ["Нет."]),
+        f"**Изменения ников: {len(nick_changes)}**", *(nick_changes or ["Нет."]),
+        f"**Очищены участники без связи: {len(cleaned_members)}**", *(cleaned_members or ["Нет."]),
         f"**Пропущено: {len(skipped)}**", *(skipped or ["Нет."]),
     ]
     try:
