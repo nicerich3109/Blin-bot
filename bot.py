@@ -155,6 +155,7 @@ async def owner_text_commands(message: discord.Message):
             "!protection — включить или выключить защиту от обхода заявок; ответить true/false.\n"
             "!message — отправить сообщение в указанный канал; далее бот запросит ID канала и текст.\n"
             "!clear — очистить личные сообщения от бота, кроме журнала нарушений (только в ЛС).\n"
+            "!members — показать участников с рангами New/Main/Legit/Authority без одобренной заявки.\n"
             "!help — показать этот список команд."
         )
     elif content == "!clear":
@@ -185,6 +186,77 @@ async def owner_text_commands(message: discord.Message):
                         "Защита выключена для твоего аккаунта. Для тебя снова действует исключение."
                     )
                     await reply(result)
+    elif content == "!members":
+        guild = message.guild
+        if guild is None:
+            guild = bot.get_guild(config.GUILD_ID) if config.GUILD_ID else None
+        if guild is None:
+            await reply("Не удалось найти рабочий сервер.")
+        else:
+            role_groups = {
+                "ST": [
+                    ("New", 1525147604227198976),
+                    ("Main", 1525147528700494055),
+                    ("Legit", 1544281442266259506),
+                    ("Authority", 1579565206315475157),
+                ],
+                "CM": [
+                    ("New", 1372267300366979228),
+                    ("Main", 1372267300366979225),
+                    ("Legit", 1544285439869976669),
+                    ("Authority", 1579565541495017542),
+                ],
+            }
+            missing = {"ST": [], "CM": []}
+            try:
+                async for member in guild.fetch_members(limit=None):
+                    if member.bot:
+                        continue
+                    member_role_ids = {role.id for role in member.roles}
+                    for server, groups in role_groups.items():
+                        for rank_name, role_id in groups:
+                            if role_id not in member_role_ids:
+                                continue
+                            has_accepted = any(
+                                int(app.get("applicant_id", 0) or 0) == member.id
+                                and app.get("type") != "friend"
+                                and app.get("server") == server
+                                and app.get("status") == "accepted"
+                                for app in storage.DATA.get("applications", {}).values()
+                            )
+                            if not has_accepted:
+                                missing[server].append(
+                                    f"• {member.mention} — {rank_name} (ID: {member.id})"
+                                )
+            except (discord.Forbidden, discord.HTTPException):
+                await reply(
+                    "Не удалось получить полный список участников. "
+                    "Проверь, что у бота включён Server Members Intent и есть доступ к участникам."
+                )
+            else:
+                sections = []
+                for server, title in (("ST", "State"), ("CM", "Crime")):
+                    lines = [f"**{title} — без одобренной заявки: {len(missing[server])}**"]
+                    lines.extend(missing[server] or ["Нарушителей не найдено."])
+                    sections.append("\\n".join(lines))
+                output = "\\n\\n".join(sections)
+                chunks = []
+                current = ""
+                for line in output.split("\\n"):
+                    candidate = f"{current}\\n{line}" if current else line
+                    if len(candidate) > 1800:
+                        chunks.append(current)
+                        current = line
+                    else:
+                        current = candidate
+                if current:
+                    chunks.append(current)
+                for index, chunk in enumerate(chunks):
+                    if index == 0:
+                        await reply(chunk)
+                    else:
+                        response = await message.channel.send(chunk)
+                        related.append(response)
     elif content == "!message":
         channel_answer = await ask("**Этап 2/3.** Отправь ID канала, в который нужно отправить сообщение.")
         if channel_answer is not None:
