@@ -136,6 +136,11 @@ async def run_sync(bot):
         members = {m.id: m async for m in guild.fetch_members(limit=None)}
     except Exception as exc:
         logger.exception("Majestic Sync: ошибка получения данных")
+        try:
+            owner = bot.get_user(OWNER_ID) or await bot.fetch_user(OWNER_ID)
+            await owner.send(f"❌ Majestic Sync — ошибка проверки State: {exc}. Предыдущие результаты сохранены; ошибка не трактуется как пустой состав.")
+        except discord.HTTPException:
+            logger.exception("Не удалось уведомить владельца об ошибке Majestic Sync")
         return f"Проверка не выполнена: {exc}. Предыдущие данные сохранены."
 
     links = _links()
