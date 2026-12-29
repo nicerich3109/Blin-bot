@@ -185,7 +185,8 @@ async def run_sync(bot):
         rank = str(item.get("rankName") or "").strip()
         login = str(item.get("login") or "").strip()
         # В Discord используем только имя из игрового логина, без фамилии.
-        game_name = re.split(r"[\\s_]+", login, maxsplit=1)[0].strip()
+        # Majestic может отдавать имя и фамилию через пробел или подчёркивание.
+        game_name = re.split(r"[\s_]+", login, maxsplit=1)[0].strip()
         matched_member_ids.add(member.id)
 
         if rank == "Carkeeper":
@@ -228,21 +229,27 @@ async def run_sync(bot):
                 role_issues.append(f"• {member.mention} — ошибка изменения ролей: {type(exc).__name__}: {exc}")
 
         if prefix and game_name:
-            expected = f"{prefix} | ST | {game_name}"
             current = member.nick or member.name
             parts = [part.strip() for part in current.split("|")]
+            # Четвёртая часть — добровольно добавленное реальное имя.
+            # Сохраняем её даже тогда, когда ранг/направление/игровое имя неверны.
+            real_name = parts[3] if len(parts) >= 4 and parts[3] else ""
+            expected = f"{prefix} | ST | {game_name}"
+            if real_name:
+                expected += f" | {real_name}"
+
             valid_format = (
-                len(parts) in (3, 4)
+                len(parts) == (4 if real_name else 3)
                 and parts[0] == prefix
                 and parts[1].upper() == "ST"
                 and parts[2] == game_name
-                and (len(parts) == 3 or bool(parts[3]))
+                and (not real_name or parts[3] == real_name)
             )
             if len(expected) > 32:
                 nick_issues.append(f"• {member.mention} — ник длиннее лимита Discord (32): {expected}")
             elif not valid_format:
                 try:
-                    await member.edit(nick=expected, reason="Majestic Sync: синхронизация игрового имени и ранга")
+                    await member.edit(nick=expected, reason="Majestic Sync: синхронизация игрового имени, ранга и сохранение реального имени")
                     nick_changes.append(f"• {member.mention} — ник установлен: {expected}")
                 except (discord.Forbidden, discord.HTTPException) as exc:
                     nick_issues.append(f"• {member.mention} — не удалось изменить ник: {type(exc).__name__}: {exc}")
