@@ -28,6 +28,7 @@ from reaction_roles import publish_reaction_role_messages, handle_reaction_add, 
 from decisions import restore_join_ticket_cleanup
 from role_nickname_sync import handle_audit_entry, startup_check
 from recruit_guard import handle_role_audit_entry, set_owner_protection_enabled
+import majestic_sync
 
 OWNER_ID = 769583564030738464
 _owner_protection_prompt_lock = asyncio.Lock()
@@ -156,8 +157,42 @@ async def owner_text_commands(message: discord.Message):
             "!message — отправить сообщение в указанный канал; далее бот запросит ID канала и текст.\n"
             "!clear — очистить личные сообщения от бота, кроме журнала нарушений (только в ЛС).\n"
             "!members — показать участников с рангами New/Main/Legit/Authority без одобренной заявки.\n"
+            "!sync — включить/выключить сверку Majestic State; ответить true/false.\n"
+            "!sync_add — вручную связать Discord-аккаунты со статиком.\n"
             "!help — показать этот список команд."
         )
+    elif content == "!sync":
+        answer = await ask("Majestic Sync сейчас " + ("включена" if majestic_sync.enabled() else "выключена") + ". Напиши true или false.")
+        if answer is not None:
+            value = answer.content.strip().lower()
+            if value not in ("true", "false"):
+                await reply("Нужно написать только true или false. Запусти !sync ещё раз.")
+            else:
+                await majestic_sync.set_enabled(value == "true")
+                if value == "true":
+                    await reply("Majestic Sync включена. Первая проверка начнётся в ближайшем цикле; далее — раз в 6 часов. Отчёт придёт в ЛС.")
+                else:
+                    await reply("Majestic Sync выключена. Автоматические проверки остановлены.")
+    elif content == "!sync_add":
+        answer = await ask("Отправь список, по одной записи на строку, в формате @user #static. Например: @user1 #12345. Можно добавить несколько участников.")
+        if answer is not None:
+            pairs = []
+            errors = []
+            for line_number, line in enumerate(answer.content.splitlines(), 1):
+                match = __import__("re").search(r"<@!?(\\d+)>\\s+#?(\\d+)", line.strip())
+                if not match:
+                    errors.append(f"строка {line_number}: неверный формат")
+                    continue
+                pairs.append((int(match.group(1)), int(match.group(2))))
+            if not pairs or errors:
+                await reply("Ничего не сохранено. " + ("; ".join(errors) if errors else "Не найдено записей в формате @user #static."))
+            else:
+                try:
+                    majestic_sync.add_manual_links(pairs)
+                    await majestic_sync.persist_manual_links()
+                    await reply(f"Сохранено связей: {len(pairs)}. Они будут использоваться при следующей проверке State.")
+                except ValueError as exc:
+                    await reply(f"Не удалось сохранить список: {exc}")
     elif content == "!clear":
         if is_guild_command:
             await reply("Команда !clear доступна только в личных сообщениях с ботом.")
@@ -299,6 +334,9 @@ async def owner_text_commands(message: discord.Message):
 @bot.event
 async def on_ready():
     logger.info("Бот запущен как %s (ID: %s)", bot.user, bot.user.id)
+    if not getattr(bot, "_majestic_sync_task_started", False):
+        bot._majestic_sync_task_started = True
+        asyncio.create_task(majestic_sync.background_loop(bot))
     if not getattr(bot, "_nickname_startup_checked", False):
         bot._nickname_startup_checked = True
         await startup_check(bot)
