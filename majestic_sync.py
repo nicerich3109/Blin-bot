@@ -181,8 +181,11 @@ async def _send_report(channel, title, sections):
     """Отправляет отчёт блоками, не разрывая записи об одном участнике."""
     blocks = []
     for heading, entries in sections:
+        # Пустые разделы не отправляем: повторные проверки не должны засорять отчёт.
+        if not entries:
+            continue
         blocks.append(f"**{heading}**")
-        blocks.extend(str(entry) for entry in (entries or ["Нет."]))
+        blocks.extend(str(entry) for entry in entries)
     chunks, current = [], ""
     for block in blocks:
         candidate = block if not current else current + "\n\n" + block
@@ -421,10 +424,17 @@ async def run_sync(bot, use_cache=False):
     managed_role_ids = {role_id for role_id, _ in RANK_ROLES.values()}
     matched_member_ids = set()
     protected_member_ids = {int(x) for x in _state.get("rejected_review_users", []) if str(x).isdigit()}
+    # Эти служебные/владельческие ники синхронизация не меняет ни при каких условиях.
+    protected_nicknames = {"server admin", "owner", "owner mommy"}
+    for member in members.values():
+        if (member.nick or member.name or "").strip().casefold() in protected_nicknames:
+            protected_member_ids.add(member.id)
 
-    rank_order = {"New": 1, "Main": 2, "Legit": 3, "Authority": 4,
-                  "Recrut": 5, "High": 6, "Carkeeper": 0,
-                  "Dep Chief Recrut": 7, "Chief Recrut": 8, "Dep.Owner": 9, "Owner Mommy": 0, "Owner": 0}
+    # Owner/Owner Mommy/Carkeeper обрабатываются раньше обычных рангов,
+    # чтобы второй статик того же пользователя не выдал ему роль High или ниже.
+    rank_order = {"Owner": 100, "Owner Mommy": 100, "Carkeeper": 90,
+                  "Dep.Owner": 9, "Chief Recrut": 8, "Dep Chief Recrut": 7,
+                  "High": 6, "Recrut": 5, "Authority": 4, "Legit": 3, "Main": 2, "New": 1}
     ordered_items = sorted(items, key=lambda x: rank_order.get(str(x.get("rankName") or "").strip(), 0), reverse=True)
     review_blocked_member_ids = set()
     processed_member_ids = set()
@@ -485,6 +495,12 @@ async def run_sync(bot, use_cache=False):
             unmatched.append(f"• Статик #{static} — Discord ID {uid}: участник не найден")
             continue
 
+        if (member.nick or member.name or "").strip().casefold() in protected_nicknames:
+            matched_member_ids.add(member.id)
+            protected_member_ids.add(member.id)
+            processed_member_ids.add(member.id)
+            continue
+
         if member.id in processed_member_ids:
             protected_member_ids.add(member.id)
             continue
@@ -507,7 +523,7 @@ async def run_sync(bot, use_cache=False):
         if has_senior_role:
             approved = await _request_senior_review(bot, member, static, rank, login)
             protected_member_ids.add(member.id)
-            skipped.append(f"• {member.mention} — существующий старший состав: роли и ник не изменяются; проверка статика " + ("подтверждена" if approved else "ожидает решения владельца"))
+            # Старшие участники уже защищены от изменений; не дублируем это в каждом отчёте.
             continue
         if rank in {"Recrut", "High", "Chief Recrut", "Dep Chief Recrut", "Dep.Owner"}:
             approved = await _request_senior_review(bot, member, static, rank, login)
@@ -523,8 +539,7 @@ async def run_sync(bot, use_cache=False):
             prefix = _prefix(member)
         elif rank in UNMAPPED_RANKS:
             protected_member_ids.add(member.id)
-            skipped.append(f"• {member.mention} — ранг {rank}: роли оставлены без изменений")
-            prefix = _prefix(member)
+            prefix = None
         else:
             mapping = RANK_ROLES.get(rank)
             if not mapping:
