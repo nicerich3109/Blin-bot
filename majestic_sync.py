@@ -392,6 +392,7 @@ async def run_sync(bot, use_cache=False):
                   "Chief Recrut": 8, "Dep.Owner": 9, "Owner Mommy": 10, "Owner": 100}
     ordered_items = sorted(items, key=lambda x: rank_order.get(str(x.get("rankName") or "").strip(), 0), reverse=True)
     review_blocked_member_ids = set()
+    processed_member_ids = set()
     for item in ordered_items:
         static = _digits(item.get("id"))
         if not static:
@@ -441,6 +442,10 @@ async def run_sync(bot, use_cache=False):
             unmatched.append(f"• Статик #{static} — Discord ID {uid}: участник не найден")
             continue
 
+        if member.id in processed_member_ids:
+            protected_member_ids.add(member.id)
+            continue
+        processed_member_ids.add(member.id)
         rank = str(item.get("rankName") or "").strip()
         login = str(item.get("login") or "").strip()
         # В Discord используем только имя из игрового логина, без фамилии.
@@ -456,7 +461,7 @@ async def run_sync(bot, use_cache=False):
         if member.id in review_blocked_member_ids:
             protected_member_ids.add(member.id)
             continue
-        if rank_order.get(rank, 0) >= 5 or has_senior_role:
+        if rank in {"Recrut", "High", "Chief Recrut", "Dep Chief Recrut", "Dep.Owner"} or has_senior_role:
             approved = await _request_senior_review(bot, member, static, rank, login)
             if not approved:
                 review_blocked_member_ids.add(member.id)
