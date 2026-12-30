@@ -159,6 +159,7 @@ async def owner_text_commands(message: discord.Message):
             "!members — показать участников с рангами New/Main/Legit/Authority без одобренной заявки.\n"
             "!sync — включить/выключить сверку Majestic State; ответить true/false.\n"
             "!sync_add — вручную связать Discord-аккаунты со статиком.\n"
+            "!sync_cache — проверка по сохранённому списку Majestic без запроса к сайту.\\n"
             "!help — показать этот список команд."
         )
     elif content == "!sync":
@@ -175,6 +176,10 @@ async def owner_text_commands(message: discord.Message):
                     await reply(result)
                 else:
                     await reply("Majestic Sync выключена. Автоматические проверки остановлены.")
+    elif content == "!sync_cache":
+        await reply("Запускаю офлайн-проверку по последнему сохранённому списку Majestic. Запросов к сайту не будет; роли и ники в Discord будут сверены как обычно.")
+        result = await majestic_sync.run_sync(bot, use_cache=True)
+        await reply(result)
     elif content == "!sync_add":
         answer = await ask("Отправь список, по одной записи на строку, в формате @user #static. Например: @user1 #12345. Можно добавить несколько участников.")
         if answer is not None:
