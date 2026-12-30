@@ -182,7 +182,7 @@ async def run_sync(bot):
         uid = links.get(static)
         if not uid:
             login = str(item.get("login") or "").strip()
-            game_name = re.split(r"[\\s_]+", login, maxsplit=1)[0].strip()
+            game_name = re.split(r"[\s_]+", login, maxsplit=1)[0].strip()
             rank = str(item.get("rankName") or "").strip()
             expected_mapping = RANK_ROLES.get(rank)
             expected_prefix = expected_mapping[1] if expected_mapping else None
@@ -214,9 +214,9 @@ async def run_sync(bot):
                         f"ранг {candidate_rank}; уверенность {confidence}"
                     )
                 suggestions.append(
-                    f"• Статик #{static} — {login or 'без ника'}; ранг Majestic: {rank or 'неизвестен'}\\n"
-                    + "\\n".join(candidate_text)
-                    + "\\n  Подтверди вручную через !sync_add @user #"
+                    f"• Статик #{static} — {login or 'без ника'}; ранг Majestic: {rank or 'неизвестен'}\n"
+                    + "\n".join(candidate_text)
+                    + "\n  Подтверди вручную через !sync_add @user #"
                     + static
                 )
             else:
