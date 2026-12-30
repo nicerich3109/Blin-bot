@@ -160,6 +160,7 @@ async def owner_text_commands(message: discord.Message):
             "!sync — включить/выключить сверку Majestic State; ответить true/false.\n"
             "!sync_add — вручную связать Discord-аккаунты со статиком.\n"
             "!sync_cache — проверка по сохранённому списку Majestic без запроса к сайту.\\n"
+            "!sync_online — принудительная онлайн-проверка Majestic с сайта; таймер следующей автоматической проверки сбрасывается.\\n"
             "!help — показать этот список команд."
         )
     elif content == "!sync":
@@ -179,6 +180,10 @@ async def owner_text_commands(message: discord.Message):
     elif content == "!sync_cache":
         await reply("Запускаю офлайн-проверку по последнему сохранённому списку Majestic. Запросов к сайту не будет; роли и ники в Discord будут сверены как обычно.")
         result = await majestic_sync.run_sync(bot, use_cache=True)
+        await reply(result)
+    elif content == "!sync_online":
+        await reply("Запускаю принудительную онлайн-проверку: получу свежий список с Majestic. Таймер автоматической проверки будет сброшен, чтобы следующая плановая проверка не запускалась сразу после этой.")
+        result = await majestic_sync.run_sync(bot, use_cache=False)
         await reply(result)
     elif content == "!sync_add":
         answer = await ask("Отправь список, по одной записи на строку, в формате @user #static. Например: @user1 #12345. Можно добавить несколько участников.")
