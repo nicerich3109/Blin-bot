@@ -264,6 +264,11 @@ class MajesticReviewView(discord.ui.View):
         static = str(review["static"])
         uid = str(review["user_id"])
         if approved:
+            try:
+                add_manual_links([(int(uid), int(static))])
+            except ValueError as exc:
+                await interaction.followup.send(f"Не удалось подтвердить привязку: {exc}", ephemeral=True)
+                return
             verified = set(str(x) for x in _state.get("verified_statics", []))
             verified.add(static)
             _state["verified_statics"] = sorted(verified)
@@ -434,6 +439,14 @@ async def run_sync(bot, use_cache=False):
                 candidates.sort(key=lambda entry: (not entry[3], entry[0].display_name.casefold()))
                 for candidate, candidate_rank, confidence, rank_matches in candidates:
                     protected_member_ids.add(candidate.id)
+                    senior_ids = {
+                        1525147233228685353, 1525147163313573928, 1525147059672580187,
+                        1565437783798055074, 1525248468405453031,
+                    }
+                    if any(role.id in senior_ids for role in candidate.roles) or rank in {
+                        "Recrut", "High", "Chief Recrut", "Dep Chief Recrut", "Dep.Owner"
+                    }:
+                        await _request_senior_review(bot, candidate, static, rank, login)
                     suggestions.append(
                         f"• Статик #{static} — {login or 'без ника'}; "
                         f"ранг Majestic: {rank or 'неизвестен'}\n"
