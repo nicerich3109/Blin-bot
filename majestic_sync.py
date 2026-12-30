@@ -15,6 +15,7 @@ OWNER_ID = 769583564030738464
 API_URL = "https://api.majestic-files.net/id/RU15/33038/family/members"
 STATE_FILE = os.getenv("BLIN_MAJESTIC_SYNC_FILE", "/app/data/majestic_sync.json")
 INTERVAL_SECONDS = 21600
+REPORT_CHANNEL_ID = 1410955560400060467
 
 # Роли State, которые соответствуют рангам API. Carkeeper не сопоставляется.
 RANK_ROLES = {
@@ -146,6 +147,49 @@ async def fetch_api():
         raise RuntimeError("Majestic API вернул неожиданный формат; прошлые результаты сохранены")
     return result["items"], result.get("total", len(result["items"]))
 
+
+async def _send_report(channel, title, sections):
+    """Отправляет отчёт блоками, не разрывая записи об одном участнике."""
+    blocks = []
+    for heading, entries in sections:
+        blocks.append(f"**{heading}**")
+        blocks.extend(str(entry) for entry in (entries or ["Нет."]))
+    chunks, current = [], ""
+    for block in blocks:
+        candidate = block if not current else current + "\\n\\n" + block
+        if len(candidate) <= 1850:
+            current = candidate
+            continue
+        if current:
+            chunks.append(current)
+            current = ""
+        if len(block) <= 1850:
+            current = block
+        else:
+            part = ""
+            for line in block.splitlines():
+                next_part = line if not part else part + "\\n" + line
+                if len(next_part) > 1850 and part:
+                    chunks.append(part)
+                    part = line
+                else:
+                    part = next_part
+            if part:
+                chunks.append(part)
+    if current:
+        chunks.append(current)
+    total = max(1, len(chunks))
+    for index, chunk in enumerate(chunks, 1):
+        header = f"**{title}**" + (f" · часть {index}/{total}" if total > 1 else "")
+        await channel.send(header + "\\n\\n" + chunk)
+
+
+async def _report_channel(bot):
+    channel = bot.get_channel(REPORT_CHANNEL_ID)
+    if channel is None:
+        channel = await bot.fetch_channel(REPORT_CHANNEL_ID)
+    return channel
+
 async def run_sync(bot):
     if not enabled():
         return "Majestic Sync выключена."
@@ -160,10 +204,14 @@ async def run_sync(bot):
     except Exception as exc:
         logger.exception("Majestic Sync: ошибка получения данных")
         try:
-            owner = bot.get_user(OWNER_ID) or await bot.fetch_user(OWNER_ID)
-            await owner.send(f"❌ Majestic Sync — ошибка проверки State: {exc}. Предыдущие результаты сохранены; ошибка не трактуется как пустой состав.")
-        except discord.HTTPException:
-            logger.exception("Не удалось уведомить владельца об ошибке Majestic Sync")
+            channel = await _report_channel(bot)
+            await channel.send(
+                f"❌ **Majestic Sync — ошибка проверки State**\\n"
+                f"Причина: {type(exc).__name__}: {exc}\\n"
+                "Предыдущие результаты сохранены. Ошибка не трактуется как пустой состав."
+            )
+        except (discord.HTTPException, discord.Forbidden, discord.NotFound):
+            logger.exception("Не удалось отправить уведомление об ошибке Majestic Sync в канал отчётов")
         return f"Проверка не выполнена: {exc}. Предыдущие данные сохранены."
 
     links = _links()
@@ -327,30 +375,29 @@ async def run_sync(bot):
         skipped.append("Очистка участников без связи пропущена: API вернул пустой или неполный список, чтобы случайно не снять роли со всех.")
 
 
-    lines = [
-        "**Majestic Sync — State**",
-        f"Участников API: {len(items)} (всего: {total})",
-        f"Проверка: {datetime.now().astimezone().strftime('%d.%m.%Y %H:%M')}",
-        f"**Несовпадения ролей: {len(role_issues)}**", *(role_issues or ["Нет."]),
-        f"**Несовпадения ников: {len(nick_issues)}**", *(nick_issues or ["Нет."]),
-        f"**Без связи с Discord: {len(unmatched)}**", *(unmatched or ["Нет."]),
-        f"**Возможные совпадения (требуют подтверждения): {len(suggestions)}**", *(suggestions or ["Нет."]),
-        f"**Изменения ролей: {len(role_changes)}**", *(role_changes or ["Нет."]),
-        f"**Изменения ников: {len(nick_changes)}**", *(nick_changes or ["Нет."]),
-        f"**Очищены участники без связи: {len(cleaned_members)}**", *(cleaned_members or ["Нет."]),
-        f"**Пропущено: {len(skipped)}**", *(skipped or ["Нет."]),
+    sections = [
+        ("Сводка", [
+            f"Участников API: {len(items)} из {total}",
+            f"Время проверки: {datetime.now().astimezone().strftime('%d.%m.%Y %H:%M')}",
+        ]),
+        (f"Несовпадения ролей · {len(role_issues)}", role_issues),
+        (f"Несовпадения ников · {len(nick_issues)}", nick_issues),
+        (f"Без связи с Discord · {len(unmatched)}", unmatched),
+        (f"Возможные совпадения · {len(suggestions)} (требуют подтверждения)", suggestions),
+        (f"Изменения ролей · {len(role_changes)}", role_changes),
+        (f"Изменения ников · {len(nick_changes)}", nick_changes),
+        (f"Очищены участники без связи · {len(cleaned_members)}", cleaned_members),
+        (f"Пропущено · {len(skipped)}", skipped),
     ]
     try:
-        owner = bot.get_user(OWNER_ID) or await bot.fetch_user(OWNER_ID)
-        report = "\n".join(lines)
-        for start in range(0, len(report), 1850):
-            await owner.send(report[start:start + 1850])
-    except discord.HTTPException:
-        logger.exception("Не удалось отправить отчёт Majestic Sync")
-        return "Проверка завершена, но отчёт не удалось отправить в ЛС."
+        channel = await _report_channel(bot)
+        await _send_report(channel, "Majestic Sync — State", sections)
+    except (discord.HTTPException, discord.Forbidden, discord.NotFound):
+        logger.exception("Не удалось отправить отчёт Majestic Sync в канал")
+        return "Проверка завершена, но отчёт не удалось отправить в канал 1410955560400060467."
     _state["last_success"] = datetime.now(timezone.utc).isoformat()
     await save()
-    return f"Проверка завершена. Отчёт в ЛС: роли {len(role_issues)}, ники {len(nick_issues)}, без связи {len(unmatched)}."
+    return f"Проверка завершена. Отчёт отправлен в канал {REPORT_CHANNEL_ID}: роли {len(role_issues)}, ники {len(nick_issues)}, без связи {len(unmatched)}, предположения {len(suggestions)}."
 
 async def background_loop(bot):
     await bot.wait_until_ready()
