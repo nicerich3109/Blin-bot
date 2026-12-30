@@ -232,6 +232,114 @@ def _save_cache(items, total):
     os.replace(tmp, CACHE_FILE)
 
 
+
+class MajesticReviewView(discord.ui.View):
+    """Персистентная проверка принадлежности старшего статического ID."""
+    def __init__(self, review_id):
+        super().__init__(timeout=None)
+        self.review_id = str(review_id)
+        yes = discord.ui.Button(label="Одобрить", style=discord.ButtonStyle.success,
+                                custom_id=f"majestic_review_yes:{self.review_id}")
+        no = discord.ui.Button(label="Отклонить", style=discord.ButtonStyle.danger,
+                               custom_id=f"majestic_review_no:{self.review_id}")
+        yes.callback = self.on_approve
+        no.callback = self.on_reject
+        self.add_item(yes)
+        self.add_item(no)
+
+    async def _finish(self, interaction, approved):
+        if interaction.user.id != OWNER_ID:
+            await interaction.response.send_message("Только владелец бота может проверять эти статические ID.", ephemeral=True)
+            return
+        review = _state.get("pending_reviews", {}).get(self.review_id)
+        if not review:
+            await interaction.response.send_message("Эта проверка уже завершена или не найдена.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        from storage import DATA, persist
+        static = str(review["static"])
+        uid = str(review["user_id"])
+        if approved:
+            verified = set(str(x) for x in _state.get("verified_statics", []))
+            verified.add(static)
+            _state["verified_statics"] = sorted(verified)
+            result = "Статический ID подтверждён. Старший ранг будет применён при следующей синхронизации."
+        else:
+            rejected = set(str(x) for x in _state.get("rejected_statics", []))
+            rejected.add(static)
+            _state["rejected_statics"] = sorted(rejected)
+            for app in DATA.get("applications", {}).values():
+                if (app.get("server") == "ST" and str(app.get("applicant_id")) == uid
+                        and _digits(app.get("static")) == static):
+                    app["status"] = "declined"
+                    app["decline_reason"] = "Данный статический ID вам не принадлежит"
+                    app["declined_by_sync_review"] = True
+                    app["sync_review_decided_by"] = interaction.user.id
+                    app["sync_review_decided_at"] = datetime.now(timezone.utc).isoformat()
+            manual = _state.get("manual_links", {}).get(uid)
+            if manual is not None:
+                values = manual if isinstance(manual, list) else [manual]
+                values = [str(x) for x in values if str(x) != static]
+                if values:
+                    _state["manual_links"][uid] = values
+                else:
+                    _state["manual_links"].pop(uid, None)
+            await persist()
+            result = "Заявка признана недействительной и отклонена. Причина: «Данный статический ID вам не принадлежит». Существующие Discord-роли не изменены."
+        _state.get("pending_reviews", {}).pop(self.review_id, None)
+        await save()
+        try:
+            await interaction.message.edit(
+                content=("✅ Проверка одобрена" if approved else "❌ Проверка отклонена") +
+                        f" · {interaction.user.mention}",
+                view=None,
+            )
+        except discord.HTTPException:
+            logger.exception("Не удалось обновить сообщение проверки статика %s", static)
+        await interaction.followup.send(result, ephemeral=True)
+
+    async def on_approve(self, interaction):
+        await self._finish(interaction, True)
+
+    async def on_reject(self, interaction):
+        await self._finish(interaction, False)
+
+
+async def _request_senior_review(bot, member, static, rank, login):
+    review_id = f"{member.id}_{static}"
+    pending = _state.setdefault("pending_reviews", {})
+    if static in {str(x) for x in _state.get("verified_statics", [])}:
+        return True
+    if static in {str(x) for x in _state.get("rejected_statics", [])}:
+        return False
+    if review_id not in pending:
+        pending[review_id] = {
+            "user_id": member.id, "static": str(static), "rank": rank,
+            "login": login, "created_at": datetime.now(timezone.utc).isoformat(),
+            "message_id": None,
+        }
+        await save()
+        try:
+            channel = await _report_channel(bot)
+            embed = discord.Embed(
+                title="Проверка старшего состава Majestic",
+                description=(
+                    f"Участник: {member.mention} ({member.id})\\n"
+                    f"Статический ID: **#{static}**\\n"
+                    f"Игровой аккаунт: **{login or 'не указан'}**\\n"
+                    f"Ранг Majestic: **{rank}**\\n\\n"
+                    "Подтвердите, что этот статический ID действительно принадлежит участнику."
+                ),
+                color=discord.Color.orange(),
+            )
+            msg = await channel.send(embed=embed, view=MajesticReviewView(review_id))
+            pending[review_id]["message_id"] = msg.id
+            await save()
+        except (discord.HTTPException, discord.Forbidden, discord.NotFound):
+            logger.exception("Не удалось создать запрос проверки статика %s", static)
+    return False
+
+
 async def run_sync(bot, use_cache=False):
     if not enabled():
         return "Majestic Sync выключена."
