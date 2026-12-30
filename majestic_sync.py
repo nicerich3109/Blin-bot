@@ -50,6 +50,11 @@ _lock = asyncio.Lock()
 def enabled():
     return bool(_state.get("enabled", False))
 
+
+def has_manual_link(user_id):
+    """Проверяет, есть ли у Discord-пользователя ручная привязка к статику Majestic."""
+    return str(user_id) in _state.get("manual_links", {})
+
 async def save():
     async with _lock:
         os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
