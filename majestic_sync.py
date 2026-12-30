@@ -424,7 +424,7 @@ async def run_sync(bot, use_cache=False):
 
     rank_order = {"New": 1, "Main": 2, "Legit": 3, "Authority": 4,
                   "Recrut": 5, "High": 6, "Carkeeper": 0,
-                  "Chief Recrut": 8, "Dep.Owner": 9, "Owner Mommy": 0, "Owner": 0}
+                  "Dep Chief Recrut": 7, "Chief Recrut": 8, "Dep.Owner": 9, "Owner Mommy": 0, "Owner": 0}
     ordered_items = sorted(items, key=lambda x: rank_order.get(str(x.get("rankName") or "").strip(), 0), reverse=True)
     review_blocked_member_ids = set()
     processed_member_ids = set()
