@@ -156,7 +156,7 @@ async def _send_report(channel, title, sections):
         blocks.extend(str(entry) for entry in (entries or ["Нет."]))
     chunks, current = [], ""
     for block in blocks:
-        candidate = block if not current else current + "\\n\\n" + block
+        candidate = block if not current else current + "\n\n" + block
         if len(candidate) <= 1850:
             current = candidate
             continue
@@ -168,7 +168,7 @@ async def _send_report(channel, title, sections):
         else:
             part = ""
             for line in block.splitlines():
-                next_part = line if not part else part + "\\n" + line
+                next_part = line if not part else part + "\n" + line
                 if len(next_part) > 1850 and part:
                     chunks.append(part)
                     part = line
@@ -181,7 +181,7 @@ async def _send_report(channel, title, sections):
     total = max(1, len(chunks))
     for index, chunk in enumerate(chunks, 1):
         header = f"**{title}**" + (f" · часть {index}/{total}" if total > 1 else "")
-        await channel.send(header + "\\n\\n" + chunk)
+        await channel.send(header + "\n\n" + chunk)
 
 
 async def _report_channel(bot):
@@ -206,8 +206,8 @@ async def run_sync(bot):
         try:
             channel = await _report_channel(bot)
             await channel.send(
-                f"❌ **Majestic Sync — ошибка проверки State**\\n"
-                f"Причина: {type(exc).__name__}: {exc}\\n"
+                f"❌ **Majestic Sync — ошибка проверки State**\n"
+                f"Причина: {type(exc).__name__}: {exc}\n"
                 "Предыдущие результаты сохранены. Ошибка не трактуется как пустой состав."
             )
         except (discord.HTTPException, discord.Forbidden, discord.NotFound):
@@ -254,19 +254,16 @@ async def run_sync(bot):
 
             if candidates:
                 candidates.sort(key=lambda entry: (not entry[3], entry[0].display_name.casefold()))
-                candidate_text = []
                 for candidate, candidate_rank, confidence, rank_matches in candidates:
                     protected_member_ids.add(candidate.id)
-                    candidate_text.append(
-                        f"  ↳ {candidate.mention} — Discord ID {candidate.id}; "
-                        f"ранг {candidate_rank}; уверенность {confidence}"
+                    suggestions.append(
+                        f"• Статик #{static} — {login or 'без ника'}; "
+                        f"ранг Majestic: {rank or 'неизвестен'}\n"
+                        f"  ↳ Кандидат: {candidate.mention}\n"
+                        f"  Discord ID: {candidate.id}\n"
+                        f"  Ранг Discord: {candidate_rank}\n"
+                        f"  Уверенность совпадения: {confidence}"
                     )
-                suggestions.append(
-                    f"• Статик #{static} — {login or 'без ника'}; ранг Majestic: {rank or 'неизвестен'}\n"
-                    + "\n".join(candidate_text)
-                    + "\n  Подтверди вручную через !sync_add @user #"
-                    + static
-                )
             else:
                 unmatched.append(f"• Статик #{static} — {login or 'без ника'}: нет связи с Discord")
             continue
