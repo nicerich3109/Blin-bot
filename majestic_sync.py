@@ -387,7 +387,12 @@ async def run_sync(bot, use_cache=False):
     matched_member_ids = set()
     protected_member_ids = set()
 
-    for item in items:
+    rank_order = {"New": 1, "Main": 2, "Legit": 3, "Authority": 4,
+                  "Recrut": 5, "High": 6, "Carkeeper": 7,
+                  "Chief Recrut": 8, "Dep.Owner": 9, "Owner Mommy": 10, "Owner": 100}
+    ordered_items = sorted(items, key=lambda x: rank_order.get(str(x.get("rankName") or "").strip(), 0), reverse=True)
+    review_blocked_member_ids = set()
+    for item in ordered_items:
         static = _digits(item.get("id"))
         if not static:
             continue
@@ -442,6 +447,22 @@ async def run_sync(bot, use_cache=False):
         # Majestic может отдавать имя и фамилию через пробел или подчёркивание.
         game_name = re.split(r"[\s_]+", login, maxsplit=1)[0].strip()
         matched_member_ids.add(member.id)
+
+        senior_role_ids = {
+            1525147233228685353, 1525147163313573928, 1525147059672580187,
+            1565437783798055074, 1525248468405453031,
+        }
+        has_senior_role = any(role.id in senior_role_ids for role in member.roles)
+        if member.id in review_blocked_member_ids:
+            protected_member_ids.add(member.id)
+            continue
+        if rank_order.get(rank, 0) >= 5 or has_senior_role:
+            approved = await _request_senior_review(bot, member, static, rank, login)
+            if not approved:
+                review_blocked_member_ids.add(member.id)
+                protected_member_ids.add(member.id)
+                skipped.append(f"• {member.mention} — #{static}, ранг {rank}: ожидает проверки владельца; роли и ник не изменены")
+                continue
 
         if rank == "Carkeeper":
             protected_member_ids.add(member.id)
