@@ -43,7 +43,7 @@ def _load():
                     return data
     except Exception:
         logger.exception("Не удалось загрузить состояние Majestic Sync")
-    return {"enabled": False, "manual_links": {}}
+    return {"enabled": False, "manual_links": {}, "pending_reviews": {}, "verified_statics": [], "rejected_statics": []}
 
 _state = _load()
 _lock = asyncio.Lock()
@@ -70,12 +70,21 @@ async def set_enabled(value):
 
 def add_manual_links(pairs):
     links = _state.setdefault("manual_links", {})
-    reverse = {str(static): str(uid) for uid, static in links.items()}
+    reverse = {}
+    for existing_uid, values in links.items():
+        values = values if isinstance(values, list) else [values]
+        for value in values:
+            if value:
+                reverse[str(value)] = str(existing_uid)
     for uid, static in pairs:
         uid, static = str(int(uid)), str(int(static))
         if static in reverse and reverse[static] != uid:
             raise ValueError(f"статик #{static} уже привязан к другому Discord-аккаунту")
-        links[uid] = static
+        values = links.get(uid, [])
+        values = values if isinstance(values, list) else ([values] if values else [])
+        if static not in [str(value) for value in values]:
+            values.append(static)
+        links[uid] = values
         reverse[static] = uid
 
 async def persist_manual_links():
@@ -88,14 +97,20 @@ def _digits(value):
 def _links():
     from storage import DATA
     result = {}
+    rejected = {str(value) for value in _state.get("rejected_statics", [])}
     for app in DATA.get("applications", {}).values():
         if app.get("type") == "friend" or app.get("server") != "ST" or app.get("status") != "accepted":
             continue
         uid, static = app.get("applicant_id"), _digits(app.get("static"))
-        if uid and static:
-            result[str(uid)] = static
-    result.update({str(uid): str(static) for uid, static in _state.get("manual_links", {}).items()})
-    return {static: uid for uid, static in result.items()}
+        if uid and static and static not in rejected:
+            result.setdefault(static, str(uid))
+    for uid, values in _state.get("manual_links", {}).items():
+        values = values if isinstance(values, list) else [values]
+        for value in values:
+            static = _digits(value)
+            if static and static not in rejected:
+                result.setdefault(static, str(uid))
+    return result
 
 def _game_name(nickname):
     parts = [x.strip() for x in str(nickname or "").split("|") if x.strip()]
