@@ -104,11 +104,32 @@ def parse_ten_minute_time(raw: str):
 # --------------------------------- ПРАВА ---------------------------------
 
 def is_recruiter(member: discord.Member, server: str) -> bool:
+    """Проверяет право рассматривать заявки на вступление/друга."""
     if member.guild_permissions.administrator:
         return True
+
     recruit_id, chief_id = RECRUIT_ROLES[server]
-    member_role_ids = {r.id for r in member.roles}
-    return recruit_id in member_role_ids or chief_id in member_role_ids
+    member_role_ids = {role.id for role in member.roles}
+    if recruit_id in member_role_ids or chief_id in member_role_ids:
+        return True
+
+    # Старшие ранги могут рассматривать заявки обоих направлений.
+    # Проверяем названия ролей, чтобы поддержать отдельные роли State/Crime
+    # и не зависеть от различий в их ID и декоративных эмодзи.
+    elevated_role_markers = (
+        "high",
+        "dep chief recrut",
+        "chief recrut",
+        "dep.owner",
+        "dep owner",
+    )
+    for role in member.roles:
+        role_name = role.name.casefold().replace("ё", "е")
+        normalized_name = " ".join(role_name.split())
+        if any(marker in normalized_name for marker in elevated_role_markers):
+            return True
+
+    return False
 
 
 def is_vacation_staff(member: discord.Member) -> bool:
