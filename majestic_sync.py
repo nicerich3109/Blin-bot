@@ -40,10 +40,14 @@ def _load():
                 if isinstance(data, dict):
                     data.setdefault("enabled", False)
                     data.setdefault("manual_links", {})
+                    data.setdefault("pending_reviews", {})
+                    data.setdefault("verified_statics", [])
+                    data.setdefault("rejected_statics", [])
+                    data.setdefault("rejected_review_users", [])
                     return data
     except Exception:
         logger.exception("Не удалось загрузить состояние Majestic Sync")
-    return {"enabled": False, "manual_links": {}, "pending_reviews": {}, "verified_statics": [], "rejected_statics": []}
+    return {"enabled": False, "manual_links": {}, "pending_reviews": {}, "verified_statics": [], "rejected_statics": [], "rejected_review_users": []}
 
 _state = _load()
 _lock = asyncio.Lock()
@@ -268,12 +272,16 @@ class MajesticReviewView(discord.ui.View):
             rejected = set(str(x) for x in _state.get("rejected_statics", []))
             rejected.add(static)
             _state["rejected_statics"] = sorted(rejected)
+            rejected_users = {str(x) for x in _state.get("rejected_review_users", [])}
+            rejected_users.add(uid)
+            _state["rejected_review_users"] = sorted(rejected_users)
             for app in DATA.get("applications", {}).values():
                 if (app.get("server") == "ST" and str(app.get("applicant_id")) == uid
                         and _digits(app.get("static")) == static):
                     app["status"] = "declined"
                     app["decline_reason"] = "Данный статический ID вам не принадлежит"
                     app["declined_by_sync_review"] = True
+                    app["decided_by"] = interaction.user.id
                     app["sync_review_decided_by"] = interaction.user.id
                     app["sync_review_decided_at"] = datetime.now(timezone.utc).isoformat()
             manual = _state.get("manual_links", {}).get(uid)
@@ -324,10 +332,10 @@ async def _request_senior_review(bot, member, static, rank, login):
             embed = discord.Embed(
                 title="Проверка старшего состава Majestic",
                 description=(
-                    f"Участник: {member.mention} ({member.id})\\n"
-                    f"Статический ID: **#{static}**\\n"
-                    f"Игровой аккаунт: **{login or 'не указан'}**\\n"
-                    f"Ранг Majestic: **{rank}**\\n\\n"
+                    f"Участник: {member.mention} ({member.id})\n"
+                    f"Статический ID: **#{static}**\n"
+                    f"Игровой аккаунт: **{login or 'не указан'}**\n"
+                    f"Ранг Majestic: **{rank}**\n\n"
                     "Подтвердите, что этот статический ID действительно принадлежит участнику."
                 ),
                 color=discord.Color.orange(),
@@ -385,7 +393,7 @@ async def run_sync(bot, use_cache=False):
     bot_top = guild.me.top_role if guild.me else None
     managed_role_ids = {role_id for role_id, _ in RANK_ROLES.values()}
     matched_member_ids = set()
-    protected_member_ids = set()
+    protected_member_ids = {int(x) for x in _state.get("rejected_review_users", []) if str(x).isdigit()}
 
     rank_order = {"New": 1, "Main": 2, "Legit": 3, "Authority": 4,
                   "Recrut": 5, "High": 6, "Carkeeper": 7,
