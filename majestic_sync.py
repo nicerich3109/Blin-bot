@@ -190,7 +190,34 @@ async def _report_channel(bot):
         channel = await bot.fetch_channel(REPORT_CHANNEL_ID)
     return channel
 
-async def run_sync(bot):
+CACHE_FILE = os.getenv("BLIN_MAJESTIC_CACHE_FILE", "/app/data/majestic_members_cache.json")
+
+
+def _load_cache():
+    try:
+        if not os.path.isfile(CACHE_FILE):
+            return None
+        with open(CACHE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and isinstance(data.get("items"), list):
+            return data
+    except Exception:
+        logger.exception("Не удалось загрузить офлайн-кэш Majestic")
+    return None
+
+
+def _save_cache(items, total):
+    directory = os.path.dirname(CACHE_FILE)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    tmp = CACHE_FILE + ".tmp"
+    payload = {"items": items, "total": total, "fetched_at": datetime.now(timezone.utc).isoformat(), "source": API_URL}
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, CACHE_FILE)
+
+
+async def run_sync(bot, use_cache=False):
     if not enabled():
         return "Majestic Sync выключена."
     guild = bot.get_guild(GUILD_ID)
@@ -199,7 +226,21 @@ async def run_sync(bot):
     _state["last_attempt"] = datetime.now(timezone.utc).isoformat()
     await save()
     try:
-        items, total = await fetch_api()
+        if use_cache:
+            cached = _load_cache()
+            if cached is None:
+                return "Офлайн-кэш Majestic не найден или повреждён. Сначала дождись успешной автоматической проверки с сайта."
+            items = cached["items"]
+            total = cached.get("total", len(items))
+            cache_time = cached.get("fetched_at", "неизвестно")
+        else:
+            items, total = await fetch_api()
+            api_complete = bool(items) and (total is None or int(total) <= len(items))
+            if api_complete:
+                _save_cache(items, total)
+            else:
+                logger.warning("Majestic Sync: API вернул неполный список; старый офлайн-кэш сохранён")
+            cache_time = None
         members = {m.id: m async for m in guild.fetch_members(limit=None)}
     except Exception as exc:
         logger.exception("Majestic Sync: ошибка получения данных")
@@ -376,6 +417,7 @@ async def run_sync(bot):
         ("Сводка", [
             f"Участников API: {len(items)} из {total}",
             f"Время проверки: {datetime.now().astimezone().strftime('%d.%m.%Y %H:%M')}",
+            (f"Источник: офлайн-кэш от {cache_time}" if use_cache else "Источник: актуальный список с сайта Majestic"),
         ]),
         (f"Несовпадения ролей · {len(role_issues)}", role_issues),
         (f"Несовпадения ников · {len(nick_issues)}", nick_issues),
@@ -388,13 +430,13 @@ async def run_sync(bot):
     ]
     try:
         channel = await _report_channel(bot)
-        await _send_report(channel, "Majestic Sync — State", sections)
+        await _send_report(channel, "Majestic Sync — State" + (" · ОФЛАЙН" if use_cache else ""), sections)
     except (discord.HTTPException, discord.Forbidden, discord.NotFound):
         logger.exception("Не удалось отправить отчёт Majestic Sync в канал")
         return "Проверка завершена, но отчёт не удалось отправить в канал 1410955560400060467."
     _state["last_success"] = datetime.now(timezone.utc).isoformat()
     await save()
-    return f"Проверка завершена. Отчёт отправлен в канал {REPORT_CHANNEL_ID}: роли {len(role_issues)}, ники {len(nick_issues)}, без связи {len(unmatched)}, предположения {len(suggestions)}."
+    return f"Офлайн-проверка завершена по кэшу от {cache_time}. Отчёт отправлен в канал {REPORT_CHANNEL_ID}." if use_cache else f"Проверка завершена. Отчёт отправлен в канал {REPORT_CHANNEL_ID}: роли {len(role_issues)}, ники {len(nick_issues)}, без связи {len(unmatched)}, предположения {len(suggestions)}."
 
 async def background_loop(bot):
     await bot.wait_until_ready()
