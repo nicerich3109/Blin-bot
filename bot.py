@@ -261,6 +261,9 @@ async def owner_text_commands(message: discord.Message):
                                 and app.get("status") == "accepted"
                                 for app in storage.DATA.get("applications", {}).values()
                             )
+                            # Ручные привязки Majestic учитываются как подтверждённая связь State.
+                            if server == "ST" and majestic_sync.has_manual_link(member.id):
+                                has_accepted = True
                             if not has_accepted:
                                 missing[server].append(
                                     f"• {member.mention} — {rank_name} (ID: {member.id})"
