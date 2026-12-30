@@ -47,6 +47,11 @@ class BlinBot(commands.Bot):
         self.add_view(StandaloneConsentView())
         self.add_view(VacationInfoView("CM"))
         self.add_view(VacationInfoView("ST"))
+        # Восстанавливаем незавершённые проверки старших статических ID.
+        for review_id, review in majestic_sync._state.get("pending_reviews", {}).items():
+            message_id = review.get("message_id")
+            if message_id:
+                self.add_view(majestic_sync.MajesticReviewView(review_id), message_id=int(message_id))
 
         for number, app in storage.DATA["applications"].items():
             if app.get("status") == "pending":
@@ -186,7 +191,7 @@ async def owner_text_commands(message: discord.Message):
         result = await majestic_sync.run_sync(bot, use_cache=False)
         await reply(result)
     elif content == "!sync_add":
-        answer = await ask("Отправь список, по одной записи на строку, в формате @user #static. Например: @user1 #12345. Можно добавить несколько участников.")
+        answer = await ask("Отправь список, по одной записи на строку, в формате @user #static. Одному Discord-аккаунту можно указать несколько статиков, повторив его упоминание в следующих строках. Например: @user #12345\\n@user #67890\\n@user2 #11111.")
         if answer is not None:
             pairs = []
             errors = []
