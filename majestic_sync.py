@@ -169,6 +169,7 @@ async def run_sync(bot):
     links = _links()
     role_issues, nick_issues, unmatched, skipped = [], [], [], []
     role_changes, nick_changes, cleaned_members = [], [], []
+    suggestions = []
     bot_top = guild.me.top_role if guild.me else None
     managed_role_ids = {role_id for role_id, _ in RANK_ROLES.values()}
     matched_member_ids = set()
@@ -180,7 +181,46 @@ async def run_sync(bot):
             continue
         uid = links.get(static)
         if not uid:
-            unmatched.append(f"• Статик #{static} — {item.get('login', 'без ника')}: нет связи с Discord")
+            login = str(item.get("login") or "").strip()
+            game_name = re.split(r"[\\s_]+", login, maxsplit=1)[0].strip()
+            rank = str(item.get("rankName") or "").strip()
+            expected_mapping = RANK_ROLES.get(rank)
+            expected_prefix = expected_mapping[1] if expected_mapping else None
+            candidates = []
+
+            # Ищем только по игровому имени в третьей части ника
+            # "Ранг | ST | ИгровоеИмя". Предположение не создаёт привязку.
+            for candidate in members.values():
+                if candidate.bot or candidate.id in matched_member_ids:
+                    continue
+                candidate_parts = [part.strip() for part in (candidate.nick or "").split("|")]
+                if len(candidate_parts) < 3 or candidate_parts[1].upper() != "ST":
+                    continue
+                if candidate_parts[2].casefold() != game_name.casefold():
+                    continue
+
+                candidate_rank = _prefix(candidate)
+                rank_matches = bool(expected_prefix and candidate_rank == expected_prefix)
+                confidence = "90%" if rank_matches else "60%"
+                candidates.append((candidate, candidate_rank or "не определён", confidence, rank_matches))
+
+            if candidates:
+                candidates.sort(key=lambda entry: (not entry[3], entry[0].display_name.casefold()))
+                candidate_text = []
+                for candidate, candidate_rank, confidence, rank_matches in candidates:
+                    protected_member_ids.add(candidate.id)
+                    candidate_text.append(
+                        f"  ↳ {candidate.mention} — Discord ID {candidate.id}; "
+                        f"ранг {candidate_rank}; уверенность {confidence}"
+                    )
+                suggestions.append(
+                    f"• Статик #{static} — {login or 'без ника'}; ранг Majestic: {rank or 'неизвестен'}\\n"
+                    + "\\n".join(candidate_text)
+                    + "\\n  Подтверди вручную через !sync_add @user #"
+                    + static
+                )
+            else:
+                unmatched.append(f"• Статик #{static} — {login or 'без ника'}: нет связи с Discord")
             continue
         member = members.get(int(uid))
         if member is None:
@@ -294,6 +334,7 @@ async def run_sync(bot):
         f"**Несовпадения ролей: {len(role_issues)}**", *(role_issues or ["Нет."]),
         f"**Несовпадения ников: {len(nick_issues)}**", *(nick_issues or ["Нет."]),
         f"**Без связи с Discord: {len(unmatched)}**", *(unmatched or ["Нет."]),
+        f"**Возможные совпадения (требуют подтверждения): {len(suggestions)}**", *(suggestions or ["Нет."]),
         f"**Изменения ролей: {len(role_changes)}**", *(role_changes or ["Нет."]),
         f"**Изменения ников: {len(nick_changes)}**", *(nick_changes or ["Нет."]),
         f"**Очищены участники без связи: {len(cleaned_members)}**", *(cleaned_members or ["Нет."]),
