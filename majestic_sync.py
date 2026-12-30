@@ -75,6 +75,16 @@ async def set_enabled(value):
 def add_manual_links(pairs):
     links = _state.setdefault("manual_links", {})
     reverse = {}
+    try:
+        from storage import DATA
+        for app in DATA.get("applications", {}).values():
+            if app.get("type") == "friend" or app.get("server") != "ST" or app.get("status") != "accepted":
+                continue
+            existing_static = _digits(app.get("static"))
+            if existing_static and app.get("applicant_id"):
+                reverse[existing_static] = str(app["applicant_id"])
+    except ImportError:
+        pass
     for existing_uid, values in links.items():
         values = values if isinstance(values, list) else [values]
         for value in values:
@@ -401,8 +411,8 @@ async def run_sync(bot, use_cache=False):
     protected_member_ids = {int(x) for x in _state.get("rejected_review_users", []) if str(x).isdigit()}
 
     rank_order = {"New": 1, "Main": 2, "Legit": 3, "Authority": 4,
-                  "Recrut": 5, "High": 6, "Carkeeper": 7,
-                  "Chief Recrut": 8, "Dep.Owner": 9, "Owner Mommy": 10, "Owner": 100}
+                  "Recrut": 5, "High": 6, "Carkeeper": 0,
+                  "Chief Recrut": 8, "Dep.Owner": 9, "Owner Mommy": 0, "Owner": 0}
     ordered_items = sorted(items, key=lambda x: rank_order.get(str(x.get("rankName") or "").strip(), 0), reverse=True)
     review_blocked_member_ids = set()
     processed_member_ids = set()
