@@ -308,12 +308,24 @@ class MajesticReviewView(discord.ui.View):
                 else:
                     _state["manual_links"].pop(uid, None)
             await persist()
+            # Уведомляем заявителя, если он разрешил системные ЛС.
+            try:
+                import consent_storage
+                applicant = interaction.guild.get_member(int(uid)) if interaction.guild else None
+                if applicant is not None and consent_storage.has_consent(applicant.id):
+                    await applicant.send(
+                        "❌ Ваша заявка в State отклонена. "
+                        "Причина: Данный статический ID вам не принадлежит."
+                    )
+            except (discord.Forbidden, discord.HTTPException):
+                logger.info("Не удалось отправить заявителю уведомление об отклонении статика %s", static)
             result = "Заявка признана недействительной и отклонена. Причина: «Данный статический ID вам не принадлежит». Существующие Discord-роли не изменены."
         _state.get("pending_reviews", {}).pop(self.review_id, None)
         await save()
         try:
             await interaction.message.edit(
                 content=("✅ Проверка одобрена" if approved else "❌ Проверка отклонена") +
+                        ("" if approved else "\\nПричина: Данный статический ID вам не принадлежит") +
                         f" · {interaction.user.mention}",
                 view=None,
             )
