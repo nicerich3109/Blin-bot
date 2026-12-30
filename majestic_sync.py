@@ -469,12 +469,17 @@ async def run_sync(bot, use_cache=False):
         if member.id in review_blocked_member_ids:
             protected_member_ids.add(member.id)
             continue
-        if rank in {"Recrut", "High", "Chief Recrut", "Dep Chief Recrut", "Dep.Owner"} or has_senior_role:
+        if has_senior_role:
+            approved = await _request_senior_review(bot, member, static, rank, login)
+            protected_member_ids.add(member.id)
+            skipped.append(f"• {member.mention} — существующий старший состав: роли и ник не изменяются; проверка статика " + ("подтверждена" if approved else "ожидает решения владельца"))
+            continue
+        if rank in {"Recrut", "High", "Chief Recrut", "Dep Chief Recrut", "Dep.Owner"}:
             approved = await _request_senior_review(bot, member, static, rank, login)
             if not approved:
                 review_blocked_member_ids.add(member.id)
                 protected_member_ids.add(member.id)
-                skipped.append(f"• {member.mention} — #{static}, ранг {rank}: ожидает проверки владельца; роли и ник не изменены")
+                skipped.append(f"• {member.mention} — #{static}, ранг {rank}: ожидает проверки владельца; остаётся текущая роль New")
                 continue
 
         if rank == "Carkeeper":
