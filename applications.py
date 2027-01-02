@@ -36,6 +36,9 @@ from consent_view import ConsentView, CONSENT_TEXT, ensure_consent
 from logger_setup import logger
 from ui_decision import RequestDecisionView
 
+# Additional State application reviewers.
+STATE_EXTRA_REVIEWER_ROLE_IDS = (config.HIGH_ST, config.DEP_CHIEF_RECRUIT_ST)
+
 
 class JoinModal(discord.ui.Modal):
     nickname = discord.ui.TextInput(label="Ваш никнейм", max_length=100)
@@ -193,6 +196,7 @@ class FriendModal(discord.ui.Modal):
         recruit_id, chief_id = utils.RECRUIT_ROLES["ST"]
         recruit_role = guild.get_role(recruit_id)
         chief_role = guild.get_role(chief_id)
+        extra_reviewer_roles = [guild.get_role(role_id) for role_id in STATE_EXTRA_REVIEWER_ROLE_IDS]
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(view_channel=False),
             interaction.user: discord.PermissionOverwrite(
@@ -202,7 +206,7 @@ class FriendModal(discord.ui.Modal):
                 view_channel=True, send_messages=True, manage_channels=True
             ),
         }
-        for role in (recruit_role, chief_role):
+        for role in (recruit_role, chief_role, *extra_reviewer_roles):
             if role:
                 overwrites[role] = discord.PermissionOverwrite(
                     view_channel=True, send_messages=True, read_message_history=True
@@ -226,6 +230,9 @@ class FriendModal(discord.ui.Modal):
             pings += f" {recruit_role.mention}"
         if chief_role:
             pings += f" {chief_role.mention}"
+        for role in extra_reviewer_roles:
+            if role:
+                pings += f" {role.mention}"
         ticket_message = await channel.send(
             content=pings, embed=embed, view=RequestDecisionView("friend", number)
         )
@@ -281,6 +288,7 @@ async def create_join_ticket(interaction: discord.Interaction, server: str, form
     recruit_id, chief_id = utils.RECRUIT_ROLES[server]
     recruit_role = guild.get_role(recruit_id)
     chief_role = guild.get_role(chief_id)
+    extra_reviewer_roles = [guild.get_role(role_id) for role_id in STATE_EXTRA_REVIEWER_ROLE_IDS] if server == "ST" else []
 
     overwrites = {
         guild.default_role: discord.PermissionOverwrite(view_channel=False),
@@ -299,6 +307,11 @@ async def create_join_ticket(interaction: discord.Interaction, server: str, form
         overwrites[chief_role] = discord.PermissionOverwrite(
             view_channel=True, send_messages=True, read_message_history=True
         )
+    for role in extra_reviewer_roles:
+        if role:
+            overwrites[role] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True
+            )
 
     channel = await category.create_text_channel(
         name=number, overwrites=overwrites, reason=f"Заявка на вступление {number}"
@@ -318,6 +331,9 @@ async def create_join_ticket(interaction: discord.Interaction, server: str, form
         pings += f" {recruit_role.mention}"
     if chief_role:
         pings += f" {chief_role.mention}"
+    for role in extra_reviewer_roles:
+        if role:
+            pings += f" {role.mention}"
 
     view = RequestDecisionView("join", number)
     ticket_message = await channel.send(content=pings, embed=embed, view=view)
