@@ -165,12 +165,33 @@ async def fetch_api():
         raise RuntimeError("файл cookie.txt пустой — вставьте в него Cookie из браузера")
     headers = {"Cookie": cookie, "User-Agent": "Mozilla/5.0", "Accept": "*/*",
                "Referer": "https://id.majestic-rp.ru/"}
-    async with aiohttp.ClientSession(headers=headers, timeout=aiohttp.ClientTimeout(total=30)) as session:
-        async with session.get(API_URL) as response:
-            if response.status == 401:
-                raise RuntimeError("Majestic API вернул 401: Cookie истекла или недействительна")
-            response.raise_for_status()
-            payload = await response.json(content_type=None)
+    # Majestic иногда отвечает медленно. Делаем до 3 попыток и
+    # отдельно ограничиваем подключение и ожидание тела ответа.
+    timeout = aiohttp.ClientTimeout(total=90, connect=20, sock_read=70)
+    last_timeout = None
+    payload = None
+    for attempt in range(1, 4):
+        try:
+            async with aiohttp.ClientSession(headers=headers, timeout=timeout) as session:
+                async with session.get(API_URL) as response:
+                    if response.status == 401:
+                        raise RuntimeError("Majestic API вернул 401: Cookie истекла или недействительна")
+                    response.raise_for_status()
+                    payload = await response.json(content_type=None)
+            break
+        except (asyncio.TimeoutError, aiohttp.ServerTimeoutError) as exc:
+            last_timeout = exc
+            logger.warning(
+                "Majestic API: таймаут попытки %s/3; повтор через %s сек.",
+                attempt, attempt * 5,
+            )
+            if attempt < 3:
+                await asyncio.sleep(attempt * 5)
+    if payload is None:
+        raise RuntimeError(
+            "Majestic API не ответил за 3 попытки (таймаут подключения/ответа). "
+            "Проверь доступность сайта и Cookie; сохранённый кэш не изменён."
+        ) from last_timeout
     result = payload.get("result") if isinstance(payload, dict) else None
     if not isinstance(result, dict) or not isinstance(result.get("items"), list):
         raise RuntimeError("Majestic API вернул неожиданный формат; прошлые результаты сохранены")
@@ -395,14 +416,20 @@ async def run_sync(bot, use_cache=False):
             total = cached.get("total", len(items))
             cache_time = cached.get("fetched_at", "неизвестно")
         else:
-            items, total = await fetch_api()
+            try:
+                items, total = await fetch_api()
+            except Exception as exc:
+                raise RuntimeError(f"ошибка получения списка Majestic: {type(exc).__name__}: {exc}") from exc
             api_complete = bool(items) and (total is None or int(total) <= len(items))
             if api_complete:
                 _save_cache(items, total)
             else:
                 logger.warning("Majestic Sync: API вернул неполный список; старый офлайн-кэш сохранён")
             cache_time = None
-        members = {m.id: m async for m in guild.fetch_members(limit=None)}
+        try:
+            members = {m.id: m async for m in guild.fetch_members(limit=None)}
+        except Exception as exc:
+            raise RuntimeError(f"ошибка загрузки участников Discord: {type(exc).__name__}: {exc}") from exc
     except Exception as exc:
         logger.exception("Majestic Sync: ошибка получения данных")
         try:
