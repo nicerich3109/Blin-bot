@@ -37,7 +37,11 @@ from logger_setup import logger
 from ui_decision import RequestDecisionView
 
 # Additional State application reviewers.
-STATE_EXTRA_REVIEWER_ROLE_IDS = (config.HIGH_ST, config.DEP_CHIEF_RECRUIT_ST)
+STATE_EXTRA_REVIEWER_ROLE_IDS = (
+    config.HIGH_ST,
+    config.DEP_CHIEF_RECRUIT_ST,
+    config.DEP_OWNER_ST,
+)
 
 
 class JoinModal(discord.ui.Modal):
