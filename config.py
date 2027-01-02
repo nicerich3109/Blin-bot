@@ -36,6 +36,7 @@ RECRUIT_ST = 1525147233228685353       # Recrut Blin ST
 CHIEF_RECRUIT_ST = 1525147059672580187 # Chief Recrut Blin ST
 HIGH_ST = 1525147163313573928             # High State
 DEP_CHIEF_RECRUIT_ST = 1565437783798055074 # Dep Chief Recrut State
+DEP_OWNER_ST = 1525248468405453031  # Dep Owner State
 NEW_MEMBER_CM = 1372267300366979228     # роль нового участника Crime
 NEW_MEMBER_ST = 1525147604227198976    # роль нового участника State
 JOIN_SERVER_ROLE_CM = 1543544272559808573   # роль, выдаваемая при одобрении заявки Crime
